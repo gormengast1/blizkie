@@ -3,7 +3,7 @@
   --bg: #F9F6F2; --surface: #FFFDFB; --raised: #F4EFEA; --line: rgba(36,29,27,.08);
   --text: #241D1B; --text2: #5C5350; --text3: #716A67;
   --accent: #B02A2D; --on: #FFFFFF; --soft: #FFEBE9; --ink: #9E2225; --pos: #3F774D; --seedq: #C9BFB8;
-  --dim: rgba(36,29,27,.4); --shadow: 0 8px 24px rgba(36,29,27,.12);
+  --dim: rgba(36,29,27,.4); --track: #948A85; --shadow: 0 8px 24px rgba(36,29,27,.12);
   --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-xl: 20px; --r-sheet: 24px;
   --ease: cubic-bezier(.23,1,.32,1);
   /* цвета людей: soft mid deep ink light */
@@ -18,7 +18,7 @@
   --bg: #15100F; --surface: #1E1917; --raised: #2B2523; --line: rgba(238,234,231,.10);
   --text: #EEEAE7; --text2: #BBB7B2; --text3: #9C9793;
   --accent: #DB6C66; --on: #15100F; --soft: #442321; --ink: #ED8C84; --pos: #7FB08A; --seedq: #5A524E;
-  --dim: rgba(0,0,0,.55); --shadow: 0 8px 24px rgba(0,0,0,.32);
+  --dim: rgba(0,0,0,.55); --track: #7A716C; --shadow: 0 8px 24px rgba(0,0,0,.32);
   --tur-soft:#023536; --tur-mid:#138282; --tur-deep:#36BABA; --tur-ink:#B8E9E8; --tur-light:#031A1A;
   --saf-soft:#3C2A0E; --saf-mid:#936823; --saf-deep:#CA933E; --saf-ink:#F2DABA; --saf-light:#1E1406;
   --laz-soft:#1C2F46; --laz-mid:#4773AB; --laz-deep:#69A1E8; --laz-ink:#C9E0FF; --laz-light:#0C1723;
@@ -38,7 +38,8 @@ h1 { margin: 0; font-size: 28px; line-height: 32px; font-weight: 500; }
 h2 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 500; }
 .muted { font-size: 13px; line-height: 16px; color: var(--text3); }
 .t2 { color: var(--text2); }
-main { padding: 0 0 128px; max-width: 720px; margin: 0 auto; }
+/* Безопасные зоны Telegram (Bot API 8.0): в полноэкранном режиме шапка прозрачная */
+main { padding: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)) 0 128px; max-width: 720px; margin: 0 auto; }
 main.has-main { padding-bottom: 104px; }
 
 /* шапка экрана */
@@ -66,21 +67,25 @@ main.has-main { padding-bottom: 104px; }
 .btn.pill { height: 44px; border-radius: 22px; }
 .btn[disabled] { background: var(--raised); color: var(--text3); }
 .btn.wide { width: 100%; }
-.chip { flex: none; height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; gap: 8px; }
-.chip.small { height: 36px; border-radius: 18px; font-size: 13px; }
+.chip { flex: none; min-height: 44px; height: auto; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; gap: 8px; }
+.chip.small { min-height: 44px; border-radius: 22px; font-size: 13px; }
 .chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: transparent; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .scroller { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 0; scrollbar-width: none; }
 .pill { flex: none; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--raised); color: var(--text2); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
-.switch { flex: none; width: 48px; height: 28px; border-radius: 14px; background: var(--seedq); position: relative; border: 0; }
-.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: var(--surface); transition: transform 150ms var(--ease); }
-.switch[aria-checked="true"] { background: var(--text); }
+/* Переключатель: дорожка 48×28, зона нажатия 52×44, выключенный — контраст 3:1 (WCAG 1.4.11) */
+.switch { flex: none; width: 52px; height: 44px; border: 0; padding: 0; background: transparent; position: relative; }
+.switch::before { content: ""; position: absolute; left: 2px; top: 8px; width: 48px; height: 28px; border-radius: 14px; background: var(--track); transition: background 150ms var(--ease); }
+.switch::after { content: ""; position: absolute; top: 11px; left: 5px; width: 22px; height: 22px; border-radius: 11px; background: var(--surface); transition: transform 150ms var(--ease); }
+.switch[aria-checked="true"]::before { background: var(--text); }
 .switch[aria-checked="true"]::after { transform: translateX(20px); }
-.field { width: 100%; height: 48px; padding: 0 16px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface); }
+.field { width: 100%; min-height: 48px; height: 48px; padding: 0 16px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface); }
 textarea.field { height: auto; min-height: 88px; padding: 12px 16px; resize: vertical; }
 .field:focus { border-color: var(--accent); outline: none; }
 .search { margin: 16px 16px 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 22px; background: var(--raised); color: var(--text3); }
-.search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--text); }
+.search input { flex: 1; min-width: 0; height: 44px; border: 0; background: transparent; outline: none; color: var(--text); }
+.search input::-webkit-search-cancel-button { display: none; }
+select.field { height: 44px; min-height: 44px; }
 
 /* аватары и цвета людей */
 .av { flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 500; }
@@ -95,10 +100,11 @@ textarea.field { height: auto; min-height: 88px; padding: 12px 16px; resize: ver
 .seed { display: inline-block; flex: none; width: 6px; height: 8px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: var(--accent); }
 
 /* вкладки */
-.tabbar { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 688px; margin: 0 auto; display: flex; gap: 8px; align-items: center; z-index: 10; }
+.tabbar { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom) + var(--tg-safe-area-inset-bottom, 0px)); max-width: 688px; margin: 0 auto; display: flex; gap: 8px; align-items: center; z-index: 10; }
 .tabbar nav { flex: 1; display: flex; justify-content: space-between; padding: 4px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.tabbar nav a { box-sizing: border-box; height: 48px; min-width: 48px; padding: 0 12px; border-radius: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text2); font-weight: 500; }
-.tabbar nav a[aria-current="page"] { background: var(--text); color: var(--bg); padding: 0 16px; }
+.tabbar nav a { box-sizing: border-box; height: 48px; min-width: 44px; padding: 0 10px; border-radius: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text2); font-weight: 500; }
+.tabbar nav a[aria-current="page"] { background: var(--text); color: var(--bg); padding: 0 14px; }
+@media (max-width: 374px) { .tabbar { left: 12px; right: 12px; gap: 6px; } .tabbar nav a[aria-current="page"] { padding: 0 12px; gap: 6px; } }
 .tabbar nav a:not([aria-current="page"]) span { position: absolute; left: -9999px; }
 .fab { flex: none; width: 56px; height: 56px; border-radius: 28px; border: 0; background: var(--accent); color: var(--on); display: inline-flex; align-items: center; justify-content: center; box-shadow: var(--shadow); }
 
@@ -122,8 +128,22 @@ textarea.field { height: auto; min-height: 88px; padding: 12px 16px; resize: ver
 /* план дня, большие числа */
 .bignum { flex: none; width: 64px; height: 64px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--c-deep); color: var(--c-light); }
 .bignum b { font-size: 28px; line-height: 28px; font-weight: 500; }
-.check { flex: none; width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--text3); background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-.check[aria-checked="true"] { border: 0; background: var(--c-deep, var(--text)); color: var(--c-light, var(--bg)); }
+.check { flex: none; width: 44px; height: 44px; margin: 0 -10px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.check > span { width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--text3); display: inline-flex; align-items: center; justify-content: center; }
+.check[aria-checked="true"] > span { border: 0; background: var(--c-deep, var(--text)); color: var(--c-light, var(--bg)); }
+.cb { flex: none; width: 24px; height: 24px; margin: 10px; accent-color: var(--text); }
+.bar { height: 6px; border-radius: 3px; background: var(--raised); margin-top: 10px; overflow: hidden; }
+.bar > span { display: block; height: 6px; border-radius: 3px; background: var(--c-deep, var(--text)); transition: width 250ms var(--ease); }
+.linkbtn { min-height: 44px; min-width: 44px; border: 0; background: transparent; color: var(--text2); }
+.err { margin: 8px 0 0; font-size: 13px; line-height: 16px; color: var(--text); display: flex; gap: 6px; }
+.err[hidden] { display: none; }
+.err::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 11px; line-height: 16px; text-align: center; font-weight: 500; }
+.field[aria-invalid="true"] { border: 1.5px solid var(--text); }
+.seedbig { display: inline-flex; gap: 3px; } .seedbig .seed { width: 9px; height: 12px; }
+.rec { width: 14px; height: 14px; border-radius: 4px; background: var(--accent); }
+[aria-pressed="true"].iconbtn { background: var(--accent) !important; color: var(--on) !important; }
+@media (prefers-reduced-motion: no-preference) { [aria-pressed="true"] .rec { animation: pulse 1s ease-in-out infinite alternate; } }
+@keyframes pulse { to { opacity: .4; } }
 
 /* шире: Telegram Desktop */
 @media (min-width: 680px) {

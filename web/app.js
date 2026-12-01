@@ -14,7 +14,8 @@ function applyTheme() {
 }
 if (inTg) { tg.ready(); tg.expand(); tg.onEvent('themeChanged', applyTheme); tg.BackButton.onClick(() => history.back()); }
 applyTheme();
-const haptic = { tap: () => tg?.HapticFeedback?.impactOccurred('light'), ok: () => tg?.HapticFeedback?.notificationOccurred('success'), pick: () => tg?.HapticFeedback?.selectionChanged() };
+const haptic = { tap: () => tg?.HapticFeedback?.impactOccurred('light'), ok: () => tg?.HapticFeedback?.notificationOccurred('success'), err: () => tg?.HapticFeedback?.notificationOccurred('error'), pick: () => tg?.HapticFeedback?.selectionChanged() };
+const flag = (k, v) => { try { if (v === undefined) return localStorage.getItem('blizkie.' + k) === '1'; localStorage.setItem('blizkie.' + k, v ? '1' : '0'); } catch { return false; } };
 
 // ---------- API и очередь без сети ----------
 const QKEY = 'blizkie.queue';
@@ -41,7 +42,7 @@ const P = {
   ask: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
-  chev: '<path d="M9 18l6-6-6-6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M20 6L9 17l-5-5"/>',
+  chev: '<path d="M9 18l6-6-6-6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M20 6L9 17l-5-5"/>', close: '<path d="M18 6L6 18M6 6l12 12"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>', trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
@@ -55,6 +56,8 @@ const P = {
 };
 const ic = (n, s = 20) => `<svg aria-hidden="true" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none">${P[n] || ''}</svg>`;
 const av = (p, size = 40) => `<span class="av c-${esc(p.color || 'tur')}" style="width:${size}px;height:${size}px;background:var(--c-mid);color:var(--c-ink);font-size:${size >= 72 ? 28 : size >= 40 ? 20 : size >= 28 ? 15 : 13}px" aria-hidden="true">${esc((p.name || p.person || '?')[0])}</span>`;
+// Чекбокс: видимый квадрат 24 px, зона нажатия 44 px
+const checkBtn = (t, act) => `<button class="check" type="button" role="checkbox" aria-checked="${Boolean(t.done_at)}" data-act="${act}" data-id="${t.id}" data-done="${t.done_at ? 1 : 0}" aria-label="Готово: ${esc(t.title)}"><span>${t.done_at ? ic('check', 16) : ''}</span></button>`;
 const head = (title, sub = '', right = '') => `<header class="head"><div>${sub ? `<span class="muted sub">${esc(sub)}</span>` : ''}<h1>${esc(title)}</h1></div>${right}</header>`;
 const sec = (t, extra = '') => `<div class="sec"><h3>${esc(t)}</h3>${extra}</div>`;
 const row = ({ lead = '', title, sub = '', go = '', act = '', trail = null, attrs = '' }) => {
@@ -106,12 +109,26 @@ function toast(text, undo = null) {
 }
 
 // ---------- лист снизу ----------
-function sheet(html, { onClose } = {}) {
-  $layer.innerHTML = `<div class="dim" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true"><span class="grab" aria-hidden="true"></span>${html}</div>`;
+// Лист снизу: фокус внутри, Esc закрывает, фокус возвращается туда, откуда открыли (WCAG 2.4.3)
+let sheetOpener = null;
+function sheet(html, { onClose, label = 'Окно' } = {}) {
+  if (!$layer.innerHTML) sheetOpener = document.activeElement;
+  $layer.innerHTML = `<div class="dim" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(label)}" tabindex="-1"><span class="grab" aria-hidden="true"></span>${html}</div>`;
   $layer._onClose = onClose;
-  $layer.querySelector('.sheet input, .sheet textarea')?.focus();
+  const first = $layer.querySelector('.sheet textarea, .sheet input:not([type=checkbox]), .sheet button, .sheet a');
+  (first || $layer.querySelector('.sheet')).focus();
 }
-function closeSheet() { $layer.innerHTML = ''; $layer._onClose?.(); }
+function closeSheet() { if (!$layer.innerHTML) return; $layer.innerHTML = ''; $layer._onClose?.(); sheetOpener?.focus?.(); sheetOpener = null; }
+document.addEventListener('keydown', e => {
+  if (!$layer.innerHTML) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+  if (e.key === 'Tab') {
+    const f = [...$layer.querySelectorAll('.sheet button, .sheet a[href], .sheet input, .sheet textarea, .sheet select')].filter(x => !x.disabled && x.offsetParent);
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+    else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+  }
+});
 
 // ---------- состояние ----------
 const state = { me: null, peopleView: localStorage.getItem('blizkie.view') || 'list', sort: 'pause', unlocked: {} };
@@ -123,41 +140,75 @@ async function screenToday() {
   const waiting = queue.get().length + (t.pending || 0);
   const [y, mo, d] = t.day.split('-').map(Number);
   const sub = `${['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'][new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]}, ${dayHuman(t.day)}`;
-  let h = head('Сегодня', sub, `<a class="iconbtn" href="#/people" aria-label="Поиск">${ic('search')}</a>`);
+  let h = head('Сегодня', sub, `<a class="iconbtn" href="#/people?search=1" aria-label="Поиск">${ic('search')}</a>`);
+  if (!t.people) return h + firstPerson() + tabbar('#/');
   if (waiting) h += `<a class="neutral" href="#/feed">${ic('wifioff')}<span class="grow"><span>${waiting} ${waiting === 1 ? 'запись ждёт' : 'записи ждут'} разбора</span><span class="muted">Разберу, как только появится связь</span></span>${ic('chev', 18)}</a>`;
-  if (!t.people) {
-    return h + `<div class="tile"><h2>С кого начнём?</h2><p class="t2">Добавь одного человека — остальных можно надиктовать голосом</p><a class="btn primary wide" href="#/people/new">Добавить человека</a></div>` + tabbar('#/');
+  // Первые три факта — путь к пользе за первую минуту (Duolingo)
+  if (t.facts_total < 3) {
+    const p = t.people_list[0];
+    h += `<div class="tile c-${esc(p.color)}"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-weight:500">Первые 3 факта</b><span class="muted">${t.facts_total} из 3</span></div>
+      <div class="bar" role="progressbar" aria-valuenow="${t.facts_total}" aria-valuemax="3" aria-label="Прогресс"><span style="width:${t.facts_total / 3 * 100}%"></span></div>
+      <p class="t2" style="margin:12px 0">Три факта — и подсказки начнут работать: шпаргалки, идеи подарков, «Нельзя» перед встречей</p>
+      <button class="btn pill wide" style="background:var(--c-deep);color:var(--c-light)" type="button" data-act="capture" data-person="${p.id}">Рассказать о ${esc(decline(p.name, 'pre'))}</button></div>`;
+  } else if (!flag('activated')) {
+    h += `<div class="tile"><div style="display:flex;gap:12px;align-items:center"><span class="seedbig" aria-hidden="true"><span class="seed"></span><span class="seed"></span><span class="seed"></span></span><b style="font-weight:500;flex:1">Подсказки включены</b></div>
+      <p class="t2" style="margin:8px 0 12px">Завтра здесь будет первый вопрос дня. Чтобы не искать Близкие в чатах — добавь на главный экран</p>
+      <div style="display:flex;gap:8px">${inTg && tg.addToHomeScreen ? '<button class="btn dark pill" style="flex:1" type="button" data-act="home-screen">На главный экран</button>' : ''}<button class="btn ghost pill" style="flex:1" type="button" data-act="dismiss-activated">Понятно</button></div></div>`;
+  }
+  if (t.drafts.length) {
+    const who = [...new Set(t.drafts.map(f => f.person))];
+    h += `<button class="tile" type="button" data-act="review" style="width:calc(100% - 32px);text-align:left;display:flex;gap:12px;align-items:center">${ic('feed', 22)}<span class="grow" style="flex:1;display:flex;flex-direction:column;gap:2px"><b style="font-weight:500">${esc(who.join(', '))}: ${t.drafts.length} ${t.drafts.length === 1 ? 'ответ ждёт' : 'ответа ждут'} проверки</b><span class="muted">Из анкеты. Принять или убрать — по одному нажатию</span></span>${ic('chev', 18)}</button>`;
   }
   if (t.question) h += `<div class="tile person-tile c-${esc(t.question.color)}" style="padding:20px"><div style="display:flex;align-items:center;gap:8px">${av({ name: t.question.person, color: t.question.color }, 28)}<span class="muted" style="color:inherit">Вопрос дня о ${esc(decline(t.question.person, 'pre'))}</span></div>
     <p style="margin:12px 0 0;font-size:20px;line-height:26px;font-weight:500">${esc(t.question.text)}</p>
-    <div style="display:flex;gap:8px;margin-top:16px"><button class="btn pill" style="flex:1;background:var(--c-deep);color:var(--c-light)" type="button" data-act="capture" data-person="${t.question.person_id}">Я знаю</button>
-    <button class="btn pill" style="flex:1;background:var(--c-light);color:var(--c-ink)" type="button" data-act="ask-later" data-person="${t.question.person_id}" data-text="${esc(t.question.text)}">Спрошу</button></div></div>`;
-  for (const mt of t.meetings) h += `<a class="tile person-tile c-${esc(mt.color)}" href="#/brief/${mt.id}" style="display:flex;align-items:center;gap:12px">${av(mt, 36)}<span class="grow" style="flex:1"><b style="font-weight:500">${esc(mt.title || 'Встреча')} с ${esc(decline(mt.person, 'ins'))} в ${new Date(mt.at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</b><br><span class="muted" style="color:inherit">Шпаргалка придёт за час</span></span>${ic('chev', 18)}</a>`;
+    <div style="display:flex;gap:8px;margin-top:16px"><button class="btn pill" style="flex:1;background:var(--c-deep);color:var(--c-light)" type="button" data-act="capture" data-person="${t.question.person_id}" data-cat="${esc(t.question.category)}" data-hint="${esc(t.question.text)}">Ответить</button>
+    <button class="btn pill" style="flex:1;background:var(--c-light);color:var(--c-ink)" type="button" data-act="ask-later" data-person="${t.question.person_id}" data-text="${esc(t.question.text)}">Узнаю позже</button></div></div>`;
+  for (const mt of t.meetings) h += `<a class="tile person-tile c-${esc(mt.color)}" href="#/brief/${mt.id}" style="display:flex;align-items:center;gap:12px">${av(mt, 36)}<span class="grow" style="flex:1"><b style="font-weight:500">${esc(mt.title || 'Встреча')} с ${esc(decline(mt.person, 'ins'))} в ${new Date(mt.at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })}</b><br><span class="muted" style="color:inherit">Шпаргалка: что спросить и что учесть</span></span>${ic('chev', 18)}</a>`;
   const bd = t.dates.find(x => x.kind === 'birthday');
   if (bd) {
     const tasks = t.tasks.filter(x => x.person_id === bd.person_id);
     h += `<div class="tile c-${esc(bd.color)}"><a href="#/person/${bd.person_id}" style="display:flex;align-items:center;gap:16px"><span class="bignum"><b>${bd.in_days}</b><span class="muted" style="color:inherit">${daysWord(bd.in_days)}</span></span><span style="flex:1"><b style="font-weight:500">${esc(bd.title)}</b><br><span class="muted">${wd(bd.day)}, ${dayHuman(bd.day)}</span></span>${ic('chev', 18)}</a>
-      ${tasks.map(x => `<div class="row" style="padding:8px 0;min-height:44px"><button class="check" type="button" role="checkbox" aria-checked="false" data-act="task-done" data-id="${x.id}" aria-label="Готово"></button><span class="grow">${esc(x.title)}</span>${x.due ? `<span class="muted">до ${dayHuman(x.due)}</span>` : ''}</div>`).join('')}
-      <a href="#/tasks" style="display:inline-flex;align-items:center;gap:4px;height:44px;font-weight:500">Все дела · ${t.tasks_open}${ic('chev', 16)}</a></div>`;
+      ${tasks.map(x => `<div class="row" style="padding:0;min-height:44px">${checkBtn(x, 'task-done')}<span class="grow">${esc(x.title)}</span>${x.due ? `<span class="muted">до ${dayHuman(x.due)}</span>` : ''}</div>`).join('')}
+      <a href="#/tasks" style="display:inline-flex;align-items:center;gap:4px;min-height:44px;font-weight:500">Все дела · ${t.tasks_open}${ic('chev', 16)}</a></div>`;
   } else if (t.tasks_open) h += `<a class="tile" href="#/tasks" style="display:flex;justify-content:space-between"><span>Открытых дел: ${t.tasks_open}</span>${ic('chev', 18)}</a>`;
   for (const p of t.pause) h += `<div class="tile"><div style="display:flex;align-items:center;gap:12px">${av(p, 44)}<div style="flex:1"><b style="font-weight:500">${esc(p.name)}</b><br><span class="muted">${Math.round(p.days / 7)} нед. без связи · обычно раз в ${p.every} дн.</span></div></div>
-    <div style="display:flex;gap:16px;margin-top:4px"><a href="#/person/${p.id}" style="height:44px;display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)">Открыть карточку${ic('chev', 16)}</a><button type="button" data-act="contacted" data-id="${p.id}" style="border:0;background:transparent;color:var(--text3)">Мы на связи</button></div></div>`;
-  for (const c of t.checks) h += `<div class="neutral">${ic('history')}<span class="grow"><span>${esc(c.person)}: ${esc(c.value)}. Ещё актуально?</span></span><button class="btn dark pill" style="height:36px;padding:0 14px" type="button" data-act="fact-confirm" data-id="${c.id}">Да</button></div>`;
+    <div style="display:flex;gap:16px;margin-top:4px"><a href="#/person/${p.id}" style="min-height:44px;display:inline-flex;align-items:center;gap:6px;font-weight:500;color:var(--ink)">Открыть карточку${ic('chev', 16)}</a><button type="button" data-act="contacted" data-id="${p.id}" style="min-height:44px;border:0;background:transparent;color:var(--text3)">Мы на связи</button></div></div>`;
+  for (const c of t.checks) h += `<div class="neutral">${ic('history')}<span class="grow"><span>${esc(c.person)}: ${esc(c.value)}. Ещё актуально?</span></span><button class="btn dark pill" style="padding:0 16px" type="button" data-act="fact-confirm" data-id="${c.id}">Да</button></div>`;
   return h + tabbar('#/');
+}
+
+// Первый человек прямо на «Сегодня»: без отдельного экрана настройки
+function firstPerson() {
+  actions['fp-rel'] = el => { el.parentElement.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === el)); haptic.pick(); };
+  actions['fp-save'] = async () => {
+    const name = document.getElementById('fp-name').value.trim();
+    if (!name) { const f = document.getElementById('fp-name'); f.setAttribute('aria-invalid', 'true'); document.getElementById('fp-err').hidden = false; f.focus(); haptic.err(); return; }
+    const rel = document.querySelector('[data-act=fp-rel][aria-pressed=true]')?.dataset.v || 'Друг';
+    const circle = { 'Партнёр': 'Самые близкие', 'Семья': 'Семья', 'Друг': 'Друзья', 'Коллега': 'Дальние' }[rel];
+    const p = await api('/api/people', { method: 'POST', body: { name, relation: rel.toLowerCase(), circle } });
+    haptic.ok(); state.me = null; await route(); openCapture(p.id, 'Например: киви и лилии', 'Нельзя ');
+  };
+  return `<div class="tile" style="padding:20px"><h2>О ком помнить первым?</h2><p class="t2" style="margin:4px 0 16px">Одного человека хватит. Остальных добавишь голосом</p>
+    <label for="fp-name" style="font-weight:500">Имя</label><input id="fp-name" class="field" style="margin-top:8px" autocomplete="off" aria-describedby="fp-err"><p id="fp-err" class="err" hidden>Напиши имя — например, Мадина</p>
+    <p style="margin:16px 0 8px;font-weight:500">Кто это тебе</p><div class="chips">${['Партнёр', 'Семья', 'Друг', 'Коллега'].map((v, i) => `<button class="chip" type="button" data-act="fp-rel" data-v="${v}" aria-pressed="${i === 0}">${v}</button>`).join('')}</div>
+    <button class="btn primary wide" style="margin-top:20px" type="button" data-act="fp-save">Дальше</button></div>`;
 }
 
 async function screenPeople() {
   const people = await api('/api/people');
   const sorted = [...people].sort(state.sort === 'name' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => (pauseOf(b) - pauseOf(a)));
   let h = head('Люди', `${people.length} чел. · ${people.reduce((s, p) => s + p.facts, 0)} фактов`, `<a class="iconbtn" href="#/people/new" aria-label="Добавить человека">${ic('plus')}</a>`);
-  h += `<label class="search">${ic('search', 18)}<span class="sr">Поиск</span><input data-filter placeholder="Имя"></label>`;
+  h += `<label class="search">${ic('search', 18)}<span class="sr">Поиск по именам и фактам</span><input id="people-q" type="search" data-search placeholder="Имя или факт: «орехи», «38»" autocomplete="off"></label><div id="search-out" aria-live="polite"></div>`;
   h += `<div style="display:flex;gap:8px;padding:12px 16px 0">${[['#/dates', 'cal', 'Даты'], ['#/feed', 'feed', 'Лента'], ['#/circles', 'circle', 'Круги']].map(([g, i, l]) => `<a class="btn ghost" style="flex:1;height:44px;padding:0 8px" href="${g}">${ic(i, 18)}${l}</a>`).join('')}</div>`;
   h += `<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px 0"><button type="button" data-act="sort" style="height:44px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px">${state.sort === 'name' ? 'По имени' : 'Давно не на связи'}${ic('down', 16)}</button>
-    <div role="group" aria-label="Вид" style="display:flex;padding:2px;border-radius:12px;background:var(--raised)">${['grid', 'list'].map(v => `<button type="button" data-act="view" data-v="${v}" aria-pressed="${state.peopleView === v}" aria-label="${v === 'grid' ? 'Плитки' : 'Список'}" style="width:44px;height:40px;border:0;border-radius:10px;background:${state.peopleView === v ? 'var(--surface)' : 'transparent'}">${ic(v, 18)}</button>`).join('')}</div></div>`;
+    <div role="group" aria-label="Вид" style="display:flex;padding:2px;border-radius:12px;background:var(--raised)">${['grid', 'list'].map(v => `<button type="button" data-act="view" data-v="${v}" aria-pressed="${state.peopleView === v}" aria-label="${v === 'grid' ? 'Плитки' : 'Список'}" style="width:44px;height:44px;border:0;border-radius:10px;background:${state.peopleView === v ? 'var(--surface)' : 'transparent'}">${ic(v, 18)}</button>`).join('')}</div></div>`;
   if (!people.length) return h + `<div class="neutral">${ic('users')}<span class="grow"><span>Здесь будут твои люди</span><span class="muted">Добавь первого — или скажи боту «Мадина любит белые пионы»</span></span></div>` + tabbar('#/people');
+  h += '<div id="people-list">';
   if (state.peopleView === 'grid') h += `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;padding:12px 16px 0">${sorted.map(p => `<a data-name="${esc(p.name.toLowerCase())}" class="tile person-tile c-${esc(p.color)}" href="#/person/${p.id}" style="margin:0;min-height:132px;display:flex;flex-direction:column;gap:10px">${av(p)}<b style="font-weight:500">${esc(p.name)}</b><span class="muted" style="color:inherit">${esc(p.circle || '')} · ${p.facts} фактов</span></a>`).join('')}</div>`;
   else h += `<div class="box" style="margin-top:12px">${sorted.map(p => { const hot = pauseOf(p) >= 2; return row({ lead: av(p), title: p.name, sub: `${p.circle || ''}${p.relation ? ' · ' + p.relation : ''}`, go: `#/person/${p.id}`, attrs: `data-name="${esc(p.name.toLowerCase())}"`, trail: `<span class="muted" style="display:inline-flex;gap:6px;align-items:center;${hot ? 'color:var(--text);font-weight:500' : ''}">${hot ? '<span class="seed"></span>' : ''}${p.last_contact_at ? agoText(p.last_contact_at) : ''}</span>` }); }).join('')}</div>
     <p class="muted" style="margin:12px 20px 0">Зёрнышком отмечены те, с кем пауза вдвое дольше обычной</p>`;
+  h += '</div>';
+  if (new URLSearchParams(location.hash.split('?')[1]).get('search')) setTimeout(() => document.getElementById('people-q')?.focus(), 50);
   return h + tabbar('#/people');
 }
 const daysAgo = iso => Math.floor((Date.now() - Date.parse(iso)) / 864e5);
@@ -167,25 +218,43 @@ const pauseOf = p => p.every && p.last_contact_at ? daysAgo(p.last_contact_at) /
 async function screenPerson(id) {
   const d = await api(`/api/people/${id}${state.unlocked[id] ? '?unlocked=1' : ''}`);
   const p = d.person;
-  const never = d.facts.filter(f => f.category === 'never');
-  const sizes = d.facts.filter(f => f.category === 'size').slice(0, 2);
+  const never = d.facts.filter(f => f.category === 'never' && f.status !== 'draft');
+  const drafts = d.facts.filter(f => f.status === 'draft');
+  const sizes = d.facts.filter(f => f.category === 'size' && f.status !== 'draft').slice(0, 2);
   const stats = [];
   if (p.birthday) stats.push(['ДР', p.birthday.slice(-5).split('-').reverse().join('.')]);
-  for (const s of sizes) stats.push([s.value.split(' ')[0], s.value.split(' ').slice(1).join(' ') || '—']);
+  for (const s of sizes) { const m = s.value.match(/^(\S+)\s+(.+)$/); stats.push(m ? [m[1], m[2]] : ['Размер', s.value]); }
   const left = `<header class="c-${esc(p.color)}" style="padding:16px 20px;background:var(--c-soft);color:var(--c-ink);display:flex;flex-direction:column;gap:12px">
       <div style="display:flex;align-items:center;gap:16px">${av(p, 72)}<div style="flex:1;min-width:0"><h1>${esc(p.name)}</h1><span class="muted" style="color:inherit">${esc([p.relation, p.circle].filter(Boolean).join(' · '))}</span></div>
-      <button class="iconbtn" style="background:var(--c-light);color:var(--c-ink)" type="button" data-act="person-menu" data-id="${p.id}" aria-label="Ещё: изменить, удалить">${ic('more')}</button></div>
+      <button class="iconbtn" style="background:var(--c-light);color:var(--c-ink)" type="button" data-act="person-menu" data-id="${p.id}" aria-label="Ещё: переименовать, удалить">${ic('more')}</button></div>
       ${stats.length ? `<div style="display:flex;gap:8px">${stats.map(([k, v]) => `<div style="flex:1;min-width:0;padding:10px 12px;border-radius:14px;background:var(--c-light)"><span class="muted" style="color:inherit">${esc(k)}</span><br><span style="font-size:20px;line-height:26px;font-weight:500">${esc(v)}</span></div>`).join('')}</div>` : ''}</header>
     ${never.length ? `<div class="c-${esc(p.color)}" style="margin:16px 16px 0;padding:12px 16px;border-radius:16px;background:var(--c-deep);color:var(--c-light);display:flex;flex-direction:column;gap:8px"><div style="display:flex;gap:12px;align-items:center">${ic('ban')}<span>Нельзя: ${esc(never.map(f => f.value.toLowerCase()).join(', '))}</span></div><span class="muted" style="color:inherit;display:flex;gap:6px;align-items:center">${ic('lock', 14)}Видишь только ты · в уведомления не попадает</span></div>` : ''}
-    ${d.facts.length < 8 ? `<div class="tile"><div style="display:flex;gap:12px">${ic('feed')}<div><b style="font-weight:500">Чего-то не знаешь о ${esc(decline(p.name, 'pre'))}?</b><br><span class="muted">Отправь анкету: ответит сам(а), ответы лягут сюда</span></div></div><button class="btn dark pill wide" style="margin-top:12px" type="button" data-act="send-form" data-id="${p.id}">Отправить анкету</button></div>` : ''}
+    ${drafts.length ? `<div class="tile"><b style="font-weight:500">Из анкеты: ${drafts.length} ${drafts.length === 1 ? 'ответ' : 'ответа'} ждут проверки</b>${drafts.map(f => `<div class="row" style="padding:0">${'<span class="grow"><span>' + esc(f.value) + '</span><span class="muted">' + esc(CAT[f.category] || '') + '</span></span>'}<button class="iconbtn" type="button" data-act="draft-reject" data-id="${f.id}" aria-label="Убрать: ${esc(f.value)}">${ic('close')}</button><button class="iconbtn" type="button" data-act="draft-confirm" data-id="${f.id}" aria-label="Принять: ${esc(f.value)}" style="background:var(--text);color:var(--bg)">${ic('check')}</button></div>`).join('')}</div>` : ''}
+    ${d.gaps.length ? `<div class="tile"><b style="font-weight:500">Чего ещё не знаешь</b><div class="chips" style="margin-top:12px">${d.gaps.slice(0, 4).map(g => `<button class="chip" type="button" data-act="capture" data-person="${p.id}" data-prefill="${esc(g.template)}">${esc(g.label)}</button>`).join('')}</div>
+      <button class="btn dark pill wide" style="margin-top:12px" type="button" data-act="send-form" data-id="${p.id}">Спросить анкетой</button></div>` : ''}
     ${d.hidden_private ? `<button class="btn ghost wide" style="margin:12px 16px 0;width:calc(100% - 32px);border-style:dashed" type="button" data-act="unlock" data-id="${p.id}">${ic('lock', 18)}Личных фактов: ${d.hidden_private}</button>` : ''}`;
-  const rest = d.facts.filter(f => f.category !== 'never');
-  const right = `${sec('Что важно', `<span class="muted">${d.facts.length} фактов</span>`)}
-    ${rest.length ? `<div class="box">${rest.map(f => row({ title: f.value, sub: `${CAT[f.category] || f.category}${f.status === 'check' ? ' · ещё актуально?' : ''}${f.status === 'draft' ? ' · ждёт проверки' : ''}`, act: 'fact', attrs: `data-id="${f.id}"`, trail: `<span class="pill">${esc(SRC[f.source] || '')}</span>` })).join('')}</div>`
+  const rest = d.facts.filter(f => f.category !== 'never' && f.status !== 'draft' && f.category !== 'gift_idea');
+  const right = `${sec('Что важно', `<span class="muted">${d.facts.length} ${d.facts.length % 10 === 1 && d.facts.length !== 11 ? 'факт' : 'фактов'}</span>`)}
+    ${rest.length ? `<div class="box">${rest.map(f => row({ title: f.value, sub: `${CAT[f.category] || f.category}${f.status === 'check' ? ' · ещё актуально?' : ''}`, act: 'fact', attrs: `data-id="${f.id}"`, trail: `<span class="pill">${esc(SRC[f.source] || '')}</span>` })).join('')}</div>`
       : `<div class="neutral">${ic('mic')}<span class="grow"><span>Пока пусто</span><span class="muted">Скажи, что знаешь: что любит, что нельзя, размеры</span></span></div>`}
-    ${d.influence.length ? `<div class="tile" style="display:flex;gap:12px;align-items:center">${ic('sprout', 22)}<span style="flex:1"><b style="font-weight:500">Что сформировало</b><br><span class="muted">${esc(d.influence.slice(0, 3).map(f => f.value).join(', '))}</span></span></div>` : ''}
-    ${d.tasks.filter(t => !t.done_at).length ? sec('Дела') + `<div class="box">${d.tasks.filter(t => !t.done_at).map(t => row({ lead: `<button class="check" type="button" role="checkbox" aria-checked="false" data-act="task-done" data-id="${t.id}" aria-label="Готово"></button>`, title: t.title, sub: t.due ? 'до ' + dayHuman(t.due) : '' })).join('')}</div>` : ''}`;
-  return `<main class="has-main"><div class="card-layout"><div>${left}</div><div>${right}</div></div></main>` + setMain(`Запомнить о ${decline(p.name, 'pre')}`, () => openCapture(p.id));
+    ${d.gifts.ideas.length || d.gifts.bought.length ? sec('Подарки') + `<div class="box">${d.gifts.ideas.map(f => row({ lead: `<span class="t2">${ic('gift')}</span>`, title: f.value, sub: 'идея', act: 'fact', attrs: `data-id="${f.id}"` })).join('')}${d.gifts.bought.map(t => row({ lead: `<span style="color:var(--pos)">${ic('check')}</span>`, title: t.title, sub: 'куплено — в идеи не попадёт' })).join('')}</div>` : ''}
+    <a class="tile" href="#/person/${p.id}/map" style="display:flex;gap:12px;align-items:center">${ic('sprout', 22)}<span style="flex:1"><b style="font-weight:500">Что сформировало</b><br><span class="muted">${d.influence.length ? esc(d.influence.slice(0, 3).map(f => f.value).join(', ')) : 'Детство, места, люди и привычки — карта влияний'}</span></span>${ic('chev', 18)}</a>
+    ${d.tasks.filter(t => !t.done_at).length ? sec('Дела') + `<div class="box">${d.tasks.filter(t => !t.done_at).map(t => row({ lead: checkBtn(t, 'task-done'), title: t.title, sub: t.due ? 'до ' + dayHuman(t.due) : '' })).join('')}</div>` : ''}`;
+  return `<main class="has-main"><div class="card-layout"><div>${left}</div><div>${right}</div></div></main>` + setMain(`Запомнить о ${decline(p.name, 'pre')}`, () => openCapture(p.id), { secondary: { label: 'Спросить', fn: () => { location.hash = '#/ask'; } } });
+}
+
+// Карта влияний: ближе к центру — важнее; категория — формой, не цветом
+async function screenMap(id) {
+  const d = await api(`/api/people/${id}`);
+  const p = d.person, items = d.influence;
+  const W = Math.min(innerWidth - 32, 420), C = W / 2, R = [W * .2, W * .33, W * .46];
+  const nodes = items.slice(0, 15).map((f, i) => { const ring = i < 3 ? 0 : i < 8 ? 1 : 2; const k = [3, 5, 7][ring]; const idx = ring === 0 ? i : ring === 1 ? i - 3 : i - 8; const a = -Math.PI / 2 + idx * 2 * Math.PI / k + ring * .4; return { f, x: C + R[ring] * Math.cos(a), y: C + R[ring] * Math.sin(a) }; });
+  const svg = `<svg viewBox="0 0 ${W} ${W}" width="${W}" height="${W}" role="img" aria-label="Карта влияний ${esc(decline(p.name, 'gen'))}" style="display:block;margin:16px auto 0;overflow:visible">
+    ${R.map((r, i) => `<circle cx="${C}" cy="${C}" r="${r}" fill="none" stroke="var(--seedq)" ${i ? `stroke-dasharray="${i * 3} ${i * 3}"` : ''}/>`).join('')}
+    <circle cx="${C}" cy="${C}" r="24" fill="var(--c-deep)"/><text x="${C}" y="${C + 6}" text-anchor="middle" font-size="17" font-weight="500" fill="var(--c-light)">${esc(p.name[0])}</text>
+    ${nodes.map(n => `<g role="link" tabindex="0" data-act="fact" data-id="${n.f.id}" style="cursor:pointer"><circle cx="${n.x}" cy="${n.y}" r="22" fill="transparent"/><circle cx="${n.x}" cy="${n.y}" r="6" fill="var(--c-deep)"/><text x="${n.x}" y="${n.y + 22}" text-anchor="middle" font-size="13" fill="var(--text)">${esc(n.f.value.length > 18 ? n.f.value.slice(0, 17) + '…' : n.f.value)}</text></g>`).join('')}</svg>`;
+  return `<div class="c-${esc(p.color)}">` + head(`Что сформировало ${decline(p.name, 'acc')}`, `${items.length} на карте`) + (items.length ? svg + `<p class="muted" style="text-align:center;margin:12px 20px 0">Ближе к центру — то, что важнее для ${esc(decline(p.name, 'gen'))}. Нажми на точку, чтобы открыть</p>`
+    : `<div class="neutral" style="margin-top:16px">${ic('sprout')}<span class="grow"><span>Карта пока пустая</span><span class="muted">Расскажи о детстве, местах, людях и привычках — например, «выросла у бабушки в Намангане». Или отметь факт «Это сформировало»</span></span></div>`) + `</div>` + setMain('Добавить на карту', () => openCapture(p.id, 'Например: выросла у бабушки в Намангане', 'В детстве '));
 }
 
 async function openFact(id) {
@@ -199,26 +268,81 @@ async function openFact(id) {
     <p class="muted" style="text-align:center;margin:8px 0 0">Из корзины можно вернуть 30 дней</p>`);
 }
 
-// Запись: лист с выбором человека, шаблонами и текстом
-async function openCapture(personId = null) {
-  const people = await api('/api/people');
-  let chosen = personId ? Number(personId) : null;
-  const render = () => sheet(`<div style="display:flex;justify-content:space-between;align-items:center"><h2>Запомнить про</h2><button type="button" data-act="close-sheet" style="border:0;background:transparent;color:var(--text2);height:44px">Закрыть</button></div>
-    <div class="scroller" style="padding:12px 0 0">${people.map(p => `<button class="chip c-${esc(p.color)}" type="button" data-act="cap-person" data-id="${p.id}" aria-pressed="${chosen === p.id}" style="padding:0 14px 0 4px;${chosen === p.id ? 'background:var(--c-deep);color:var(--c-light)' : 'background:var(--c-soft);color:var(--c-ink);border:0'}">${av(p, 32)}${esc(p.name)}</button>`).join('')}<a class="chip" href="#/people/new" data-act="close-sheet">${ic('plus', 18)}Новый</a></div>
-    <div class="chips" style="margin-top:12px">${['Любит ', 'Нельзя ', 'Размер обуви ', 'Хочет в подарок ', 'Встреча '].map(t => `<button class="chip" type="button" data-act="cap-tpl" data-t="${t}">${t.trim()}…</button>`).join('')}</div>
-    <label class="sr" for="cap-text">Что запомнить</label><textarea id="cap-text" class="field" style="margin-top:12px" placeholder="Например: любит белые пионы, не розовые"></textarea>
-    <p class="muted" style="margin:8px 0 12px">Голосом удобнее в чате с ботом. Без сети тоже можно — разберу, когда появится связь</p>
-    <button class="btn primary wide" type="button" data-act="cap-send">Разобрать</button>`);
-  render();
-  actions['cap-person'] = el => { chosen = Number(el.dataset.id) === chosen ? null : Number(el.dataset.id); const t = document.getElementById('cap-text').value; render(); document.getElementById('cap-text').value = t; haptic.pick(); };
-  actions['cap-tpl'] = el => { const ta = document.getElementById('cap-text'); ta.value = el.dataset.t + ta.value; ta.focus(); };
-  actions['cap-send'] = async () => {
-    const text = document.getElementById('cap-text').value.trim(); if (!text) return;
-    const body = { text, person_id: chosen };
-    if (!navigator.onLine) { queue.set([...queue.get(), body]); closeSheet(); toast('Сохранил, разберу, когда появится сеть'); return route(); }
-    try { const r = await api('/api/records', { method: 'POST', body }); showDraft(r); }
-    catch { queue.set([...queue.get(), body]); closeSheet(); toast('Сохранил, разберу позже'); route(); }
+// Запись: человек и раздел понимаются из фразы прямо при наборе (как Quick Entry в Things)
+async function openCapture(personId = null, hint = '', prefill = '', category = null) {
+  const [people, m] = await Promise.all([api('/api/people'), me()]);
+  let chosen = personId ? Number(personId) : null, auto = null, timer = null, gapsFor = {};
+  const chipsHtml = () => [...people].sort((a, b) => ((chosen ?? auto) === b.id) - ((chosen ?? auto) === a.id)).map(p => { const on = (chosen ?? auto) === p.id; return `<button class="chip c-${esc(p.color)}" type="button" data-act="cap-person" data-id="${p.id}" aria-pressed="${on}" style="padding:0 14px 0 4px;${on ? 'background:var(--c-deep);color:var(--c-light);border:0' : 'background:var(--c-soft);color:var(--c-ink);border:0'}">${av(p, 32)}${esc(p.name)}</button>`; }).join('');
+  const voice = m.ai ? `<button class="iconbtn" type="button" data-act="cap-voice" aria-label="Надиктовать" style="background:var(--soft);color:var(--ink)">${ic('mic')}</button>`
+    : (m.bot ? `<a class="iconbtn" href="https://t.me/${esc(m.bot)}" data-act="open-bot" aria-label="Надиктовать боту">${ic('mic')}</a>` : '');
+  sheet(`<div style="display:flex;justify-content:space-between;align-items:center"><h2 id="cap-title">Запомнить</h2><button type="button" class="linkbtn" data-act="close-sheet">Закрыть</button></div>
+    <div class="scroller" style="padding:8px 0 0" id="cap-people" role="group" aria-label="О ком">${chipsHtml()}<a class="chip" href="#/people/new" data-act="close-sheet">${ic('plus', 18)}Новый</a></div>
+    <div id="cap-gaps" class="chips" style="margin-top:12px"></div>
+    <div style="display:flex;gap:8px;align-items:flex-start;margin-top:12px"><label class="sr" for="cap-text">Что запомнить</label><textarea id="cap-text" class="field" rows="3" placeholder="${esc(hint || 'Мадина любит белые пионы')}" aria-describedby="cap-preview"></textarea>${voice}</div>
+    <div id="cap-preview" aria-live="polite" style="min-height:44px;margin-top:8px"></div>
+    <button class="btn primary wide" style="margin-top:4px" type="button" data-act="cap-send">Сохранить</button>
+    <p class="muted" style="margin:8px 0 0;text-align:center">${m.ai ? 'Можно голосом: нажми микрофон и говори' : 'Голосом — в чате с ботом'}. Без сети тоже можно</p>`, { label: 'Запомнить' });
+  const ta = document.getElementById('cap-text');
+  if (prefill) ta.value = prefill;
+  const showGaps = async () => {
+    const id = chosen ?? auto; const box = document.getElementById('cap-gaps'); if (!box) return;
+    if (!id) { box.innerHTML = ''; return; }
+    gapsFor[id] ||= (await api(`/api/people/${id}`)).gaps;
+    box.innerHTML = gapsFor[id].length ? `<span class="muted" style="width:100%">Чего ещё не знаешь</span>${gapsFor[id].slice(0, 3).map(g => `<button class="chip" type="button" data-act="cap-tpl" data-t="${esc(g.template)}">${esc(g.label)}</button>`).join('')}` : '';
   };
+  const preview = async () => {
+    const text = ta.value.trim(); const box = document.getElementById('cap-preview'); if (!box) return;
+    if (!text) { box.innerHTML = ''; auto = null; return; }
+    try {
+      const d = await api('/api/preview', { method: 'POST', body: { text, person_id: chosen } });
+      const names = [...new Set(d.items.map(i => i.person_id))];
+      const prevAuto = auto; auto = !chosen && names.length === 1 ? names[0] : null;
+      if (auto !== prevAuto) { document.getElementById('cap-people').innerHTML = chipsHtml() + `<a class="chip" href="#/people/new" data-act="close-sheet">${ic('plus', 18)}Новый</a>`; showGaps(); }
+      const parts = d.items.map(i => `<span class="pill" style="height:auto;min-height:28px;padding:4px 10px">${esc(i.person)} · ${esc(i.category)}: ${esc(i.value)}</span>`);
+      if (d.meeting) parts.push(`<span class="pill" style="height:auto;min-height:28px;padding:4px 10px">Встреча с ${esc(decline(d.meeting.person, 'ins'))}: ${dayHuman(d.meeting.day)}, ${d.meeting.time}</span>`);
+      d.tasks.forEach(t => parts.push(`<span class="pill" style="height:auto;min-height:28px;padding:4px 10px">Дело: ${esc(t.title)}</span>`));
+      if (d.birthday) parts.push(`<span class="pill" style="height:auto;min-height:28px;padding:4px 10px">ДР ${esc(decline(d.birthday.person, 'gen'))}: ${d.birthday.md.split('-').reverse().join('.')}</span>`);
+      if (d.ambiguous.length) parts.push(`<span class="muted">Несколько человек с именем ${esc(d.ambiguous[0].word)} — выбери выше</span>`);
+      box.innerHTML = parts.length ? `<div class="chips" style="gap:6px">${parts.join('')}</div>` : `<span class="muted">${(chosen ?? auto) ? 'Продолжи фразу — разложу по карточке' : 'Выбери, о ком это, — и разложу по карточке'}</span>`;
+    } catch { box.innerHTML = ''; }
+  };
+  ta.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(preview, 250); });
+  showGaps();
+  actions['cap-person'] = el => { const id = Number(el.dataset.id); chosen = chosen === id ? null : id; document.getElementById('cap-people').innerHTML = chipsHtml() + `<a class="chip" href="#/people/new" data-act="close-sheet">${ic('plus', 18)}Новый</a>`; haptic.pick(); showGaps(); preview(); };
+  actions['cap-tpl'] = el => { ta.value = el.dataset.t + ta.value; ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); preview(); };
+  actions['cap-voice'] = el => recordVoice(el, ta, preview);
+  actions['cap-send'] = async () => {
+    const text = ta.value.trim(); if (!text) { ta.focus(); haptic.err(); return; }
+    const body = { text, person_id: chosen ?? auto, autosave: true, category };
+    if (!navigator.onLine) { queue.set([...queue.get(), body]); closeSheet(); toast('Сохранил, разберу, когда появится сеть'); return route(); }
+    try {
+      const r = await api('/api/records', { method: 'POST', body });
+      if (r.saved) { haptic.ok(); closeSheet(); toast(savedText(r.saved), () => api(`/api/records/${r.record.id}/undo`, { method: 'POST' })); return route(); }
+      showDraft(r);
+    } catch { queue.set([...queue.get(), body]); closeSheet(); toast('Сохранил, разберу позже'); route(); }
+  };
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); if (prefill) preview();
+}
+
+// Голос прямо в Mini App: запись → расшифровка → текст в поле для проверки
+let recorder = null;
+async function recordVoice(btn, ta, after) {
+  if (recorder?.state === 'recording') { recorder.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const chunks = []; recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(t => t.stop()); btn.setAttribute('aria-pressed', 'false'); btn.innerHTML = ic('mic');
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      ta.placeholder = 'Расшифровываю…';
+      const res = await fetch('/api/voice', { method: 'POST', headers: { 'content-type': blob.type.startsWith('audio/') ? blob.type : 'audio/webm', 'x-telegram-init-data': tg?.initData || '' }, body: blob });
+      const data = await res.json();
+      if (!res.ok) { toast(data.error); haptic.err(); return; }
+      ta.value = (ta.value ? ta.value + ' ' : '') + data.text; after();
+    };
+    recorder.start(); haptic.tap(); btn.setAttribute('aria-pressed', 'true'); btn.innerHTML = `<span class="rec" aria-hidden="true"></span>`; btn.setAttribute('aria-label', 'Остановить запись');
+  } catch { toast('Нет доступа к микрофону. Разреши его в настройках Telegram или скажи боту в чате'); haptic.err(); }
 }
 
 function showDraft({ record, draft }) {
@@ -226,14 +350,23 @@ function showDraft({ record, draft }) {
     const a = draft.ambiguous[0];
     return sheet(`<h2>Несколько человек с именем ${esc(a.word)}</h2><p class="t2">О ком это? Не угадываю, чтобы факт не ушёл не тому</p>
       <div class="box" style="margin:0">${a.options.map(o => row({ title: o.name, sub: o.relation || '', act: 'resolve', attrs: `data-rec="${record.id}" data-id="${o.id}"` })).join('')}</div>
-      <a class="btn ghost wide" style="margin-top:12px" href="#/people/new?record=${record.id}" data-act="close-sheet">Это новый человек</a>`);
+      <a class="btn ghost wide" style="margin-top:12px" href="#/people/new?record=${record.id}" data-act="close-sheet">Это новый человек</a>`, { label: 'О ком запись' });
   }
-  if (record.status === 'note') return sheet(`<h2>Сохранил заметкой</h2><p class="t2">Не понял, к кому это относится. Выбери человека и попробуй ещё раз — или поправь в ленте</p><a class="btn dark wide" href="#/feed" data-act="close-sheet">Открыть ленту</a>`);
-  const items = draft.items.map((it, i) => `<label class="row" style="padding:10px 0"><input type="checkbox" checked data-keep="${i}" style="width:22px;height:22px;accent-color:var(--text)"><span class="grow"><span>${esc(it.value)}</span><span class="muted">${esc(it.person)} · ${esc(CAT[it.category] || '')}${it.unsure ? ' · не уверен' : ''}${it.replaces ? ` · вместо «${esc(it.replaces.value)}»` : ''}</span></span></label>`).join('');
+  if (record.status === 'note') return sheet(`<h2>Сохранил заметкой</h2><p class="t2">Не понял, к кому это относится. Выбери человека и сохрани ещё раз — или поправь в ленте</p><a class="btn dark wide" href="#/feed" data-act="close-sheet">Открыть ленту</a>`, { label: 'Заметка' });
+  const items = draft.items.map((it, i) => `<label class="row" style="padding:8px 0"><input type="checkbox" checked data-keep="${i}" class="cb"><span class="grow"><span>${esc(it.value)}</span><span class="muted">${esc(it.person)} · ${esc(CAT[it.category] || '')}${it.unsure ? ' · не уверен, проверь' : ''}${it.replaces ? ` · вместо «${esc(it.replaces.value)}»` : ''}</span></span></label>`).join('');
   const extra = [...draft.tasks.map(t => `Дело: ${t.title}${t.person ? ' · ' + t.person : ''}`), draft.meeting ? `Встреча с ${decline(draft.meeting.person, 'ins')}: ${dayHuman(draft.meeting.day)} в ${draft.meeting.time}. Шпаргалка придёт за час` : null, draft.birthday ? `День рождения ${decline(draft.birthday.person, 'gen')}: ${draft.birthday.md.split('-').reverse().join('.')}` : null].filter(Boolean);
-  sheet(`<h2>Вот что я понял</h2>${draft.deferred ? '<p class="muted">Сегодня записей очень много: разобрал попроще, утром перепроверю</p>' : ''}
-    <div>${items}</div>${extra.map(e => `<div class="row" style="padding:10px 0">${ic('check')}<span class="grow">${esc(e)}</span></div>`).join('')}
-    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" style="flex:1" type="button" data-act="capture">Исправить</button><button class="btn primary" style="flex:1" type="button" data-act="commit" data-id="${record.id}">Сохранить</button></div>`);
+  sheet(`<h2>Проверь, что я понял</h2>${draft.deferred ? '<p class="muted">Сегодня записей очень много: разобрал попроще, утром перепроверю</p>' : ''}
+    <div>${items}</div>${extra.map(e => `<div class="row" style="padding:8px 0">${ic('check')}<span class="grow">${esc(e)}</span></div>`).join('')}
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn ghost" style="flex:1" type="button" data-act="capture">Исправить</button><button class="btn primary" style="flex:1" type="button" data-act="commit" data-id="${record.id}">Сохранить</button></div>`, { label: 'Проверка записи' });
+}
+
+// Ответы из анкеты: принять или убрать по одному нажатию
+async function openReview() {
+  const t = await api('/api/today');
+  if (!t.drafts.length) { closeSheet(); return route(); }
+  sheet(`<h2>Ответы ждут проверки</h2><p class="t2" style="margin:4px 0 12px">Принятое ляжет в карточку, убранное — в корзину на 30 дней</p>
+    <div class="box" style="margin:0">${t.drafts.map(f => row({ lead: av({ name: f.person, color: f.color }, 32), title: f.value, sub: `${f.person} · ${CAT[f.category] || ''}`, trail: `<span style="display:flex;gap:4px"><button class="iconbtn" type="button" data-act="draft-reject" data-id="${f.id}" aria-label="Убрать: ${esc(f.value)}">${ic('close')}</button><button class="iconbtn" type="button" data-act="draft-confirm" data-id="${f.id}" aria-label="Принять: ${esc(f.value)}" style="background:var(--text);color:var(--bg)">${ic('check')}</button></span>` })).join('')}</div>
+    <button class="btn primary wide" style="margin-top:12px" type="button" data-act="draft-all">Принять все (${t.drafts.length})</button>`, { label: 'Проверка ответов' });
 }
 
 async function screenAsk() {
@@ -255,7 +388,7 @@ async function screenMe() {
 async function screenFeed() {
   const recs = await api('/api/records');
   const q = queue.get();
-  const STATUS = { pending: 'ждёт разбора', deferred: 'разберу утром', needs_answer: 'ждёт ответа', note: 'заметка', parsed: 'не сохранено', saved: '' };
+  const STATUS = { pending: 'ждёт разбора', deferred: 'разберу утром', needs_answer: 'ждёт ответа', note: 'заметка', parsed: 'ждёт проверки', saved: '' };
   let h = head('Лента записей', `${recs.length + q.length} записей · всё, что ты рассказал`);
   if (q.length) h += sec('Ждут сети') + q.map(x => `<div class="tile">${ic('wifioff', 18)} <span class="muted">ждёт сети</span><p style="margin:8px 0 0">«${esc(x.text)}»</p></div>`).join('');
   h += recs.map(r => `<div class="tile"><div style="display:flex;gap:8px;align-items:center"><span class="t2">${ic(r.kind === 'voice' ? 'mic' : 'feed', 18)}</span><span class="muted" style="flex:1">${r.kind === 'voice' ? `Голосовое${r.duration ? ', 0:' + String(r.duration).padStart(2, '0') : ''}` : 'Текст'} · ${esc(r.created_at.slice(0, 16).replace('T', ' '))}</span>${STATUS[r.status] ? `<span class="pill">${STATUS[r.status]}</span>` : ''}</div>
@@ -282,14 +415,14 @@ async function screenCircles() {
   const opts = [[null, 'только даты'], [7, 'раз в неделю'], [14, 'раз в 2 недели'], [30, 'раз в месяц']];
   return head('Круги и частота', 'Как часто напоминать о связи') + `<div class="neutral" style="margin-top:16px">${ic('clock')}<span class="grow"><span>Напомню, когда пауза станет вдвое длиннее обычной</span></span></div>`
     + m.circles.map(c => `<div class="tile"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-weight:500">${esc(c.name)}</b>
-      <label class="sr" for="cf${c.id}">Частота</label><select id="cf${c.id}" data-act-change="circle-freq" data-id="${c.id}" class="field" style="width:auto;height:36px;border-radius:18px">${opts.map(([v, l]) => `<option value="${v ?? ''}" ${c.contact_every_days === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <label class="sr" for="cf${c.id}">Частота</label><select id="cf${c.id}" data-act-change="circle-freq" data-id="${c.id}" class="field" style="width:auto;border-radius:22px">${opts.map(([v, l]) => `<option value="${v ?? ''}" ${c.contact_every_days === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="chips" style="margin-top:12px">${people.filter(p => p.circle_id === c.id).map(p => `<a class="chip small c-${esc(p.color)}" href="#/person/${p.id}" style="background:var(--c-soft);color:var(--c-ink);border:0;padding:0 10px 0 2px">${av(p, 28)}${esc(p.name)}</a>`).join('') || '<span class="muted">Пока никого</span>'}</div></div>`).join('');
 }
 
 async function screenTasks() {
   const tasks = await api('/api/tasks');
   const open = tasks.filter(t => !t.done_at), done = tasks.filter(t => t.done_at);
-  const tr = t => row({ lead: `<button class="check ${t.color ? 'c-' + esc(t.color) : ''}" type="button" role="checkbox" aria-checked="${Boolean(t.done_at)}" data-act="task-toggle" data-id="${t.id}" data-done="${t.done_at ? 1 : 0}" aria-label="Готово">${t.done_at ? ic('check', 16) : ''}</button>`, title: t.title, sub: [t.person, t.due ? 'до ' + dayHuman(t.due) : 'без срока'].filter(Boolean).join(' · '), trail: `<button type="button" class="iconbtn" style="background:transparent" data-act="task-trash" data-id="${t.id}" aria-label="В корзину">${ic('trash', 18)}</button>` });
+  const tr = t => row({ lead: checkBtn(t, 'task-toggle'), title: t.title, sub: [t.person, t.due ? 'до ' + dayHuman(t.due) : 'без срока'].filter(Boolean).join(' · '), trail: `<button type="button" class="iconbtn" style="background:transparent" data-act="task-trash" data-id="${t.id}" aria-label="В корзину">${ic('trash', 18)}</button>` });
   return head('Все дела', `${open.length} открытых · ${done.length} готово`) + (open.length ? sec('Открытые') + `<div class="box">${open.map(tr).join('')}</div>` : `<div class="neutral" style="margin-top:16px">${ic('check')}<span class="grow"><span>Открытых дел нет</span></span></div>`)
     + (done.length ? sec('Готово') + `<div class="box">${done.slice(0, 20).map(tr).join('')}</div>` : '') + setMain('Добавить дело', () => openCapture());
 }
@@ -316,7 +449,7 @@ async function doExport() {
 async function screenRemind() {
   const m = await me(); const u = m.user;
   const sw = (k, t, s) => row({ title: t, sub: s, trail: `<button class="switch" type="button" role="switch" aria-checked="${Boolean(u[k])}" data-act="user-toggle" data-k="${k}" aria-label="${esc(t)}"></button>` });
-  return head('Напоминания') + sec('Когда') + `<div class="box">${row({ title: 'Сводка дня', sub: 'одно сообщение', trail: `<select class="field" style="width:auto;height:36px" data-act-change="digest-hour" aria-label="Час сводки">${[8, 9, 10, 11, 12, 18, 19, 20].map(h => `<option ${u.digest_hour === h ? 'selected' : ''} value="${h}">${h}:00</option>`).join('')}</select>` })}${row({ title: 'Тихие часы', sub: `${u.quiet_from}:00–${String(u.quiet_to).padStart(2, '0')}:00 ничего не присылаю` })}</div>`
+  return head('Напоминания') + sec('Когда') + `<div class="box">${row({ title: 'Сводка дня', sub: 'одно сообщение', trail: `<select class="field" style="width:auto" data-act-change="digest-hour" aria-label="Час сводки">${[8, 9, 10, 11, 12, 18, 19, 20].map(h => `<option ${u.digest_hour === h ? 'selected' : ''} value="${h}">${h}:00</option>`).join('')}</select>` })}${row({ title: 'Тихие часы', sub: `${u.quiet_from}:00–${String(u.quiet_to).padStart(2, '0')}:00 ничего не присылаю` })}</div>`
     + sec('О чём') + `<div class="box">${sw('notify_dates', 'Даты и праздники', 'за 3 дня и в сам день')}${sw('notify_pause', 'Давно не на связи', 'по правилу кругов')}${sw('notify_briefs', 'Шпаргалка перед встречей', 'за час, только для встреч, что ты назначил')}${row({ title: 'Вопрос дня', sub: 'только на экране «Сегодня», уведомлением не приходит' })}</div>`
     + sec('Как выглядит') + `<div class="box">${sw('discreet', 'Скромно на экране блокировки', 'без имён и подробностей')}</div><p class="muted" style="margin:12px 20px 0">Не больше одного сообщения в день. Исключение — встречи, которые ты назначил сам. Аллергии и «Нельзя» в уведомления не попадают</p>`;
 }
@@ -405,7 +538,7 @@ async function screenForm(token) {
 // ---------- маршруты ----------
 const ROOTS = ['', 'people', 'ask', 'me'];
 const ROUTES = [
-  [/^$/, screenToday], [/^people$/, screenPeople], [/^people\/new$/, screenNewPerson], [/^person\/(\d+)$/, screenPerson], [/^ask$/, screenAsk], [/^me$/, screenMe],
+  [/^$/, screenToday], [/^people$/, screenPeople], [/^people\/new$/, screenNewPerson], [/^person\/(\d+)$/, screenPerson], [/^person\/(\d+)\/map$/, screenMap], [/^ask$/, screenAsk], [/^me$/, screenMe],
   [/^feed$/, screenFeed], [/^dates$/, screenDates], [/^circles$/, screenCircles], [/^tasks$/, screenTasks], [/^trash$/, screenTrash], [/^export$/, screenExport],
   [/^remind$/, screenRemind], [/^lang$/, screenLang], [/^free$/, screenFree], [/^brief\/(\d+)$/, screenBrief], [/^form\/([\w-]+)$/, screenForm],
 ];
@@ -432,7 +565,14 @@ async function route() {
 // ---------- действия ----------
 const actions = {
   main: () => onMain(), secondary: () => onSecondary(), retry: () => route(), 'close-sheet': () => closeSheet(),
-  capture: el => openCapture(el.dataset.person),
+  capture: el => openCapture(el.dataset.person, el.dataset.hint, el.dataset.prefill, el.dataset.cat),
+  review: () => openReview(),
+  'draft-confirm': async el => { await api(`/api/facts/${el.dataset.id}`, { method: 'PATCH', body: { status: 'active' } }); haptic.ok(); $layer.innerHTML ? openReview() : route(); },
+  'draft-reject': async el => { await api(`/api/facts/${el.dataset.id}`, { method: 'DELETE' }); haptic.pick(); $layer.innerHTML ? openReview() : route(); },
+  'draft-all': async () => { const t = await api('/api/today'); for (const f of t.drafts) await api(`/api/facts/${f.id}`, { method: 'PATCH', body: { status: 'active' } }); haptic.ok(); closeSheet(); toast(`Принял ${t.drafts.length}`); route(); },
+  'home-screen': () => { tg.addToHomeScreen(); flag('activated', 1); },
+  'dismiss-activated': () => { flag('activated', 1); if (inTg && tg.requestWriteAccess) tg.requestWriteAccess(() => {}); route(); },
+  'open-bot': el => { if (inTg) { tg.openTelegramLink(el.href); } else window.open(el.href, '_blank'); },
   fact: el => openFact(el.dataset.id),
   'fact-confirm': async el => { await api(`/api/facts/${el.dataset.id}`, { method: 'PATCH', body: { confirm: true } }); haptic.ok(); route(); },
   'fact-shaping': async el => { const v = el.getAttribute('aria-checked') !== 'true'; await api(`/api/facts/${el.dataset.id}`, { method: 'PATCH', body: { shaping: v ? 1 : 0 } }); el.setAttribute('aria-checked', v); haptic.pick(); },
@@ -477,13 +617,23 @@ const actions = {
     const url = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent('Ответь на пару вопросов — хочу помнить, что тебе важно')}`;
     inTg ? tg.openTelegramLink(url) : window.open(url, '_blank');
   },
-  unlock: el => { state.unlocked[el.dataset.id] = true; route(); },
+  unlock: el => {
+    const open = () => { state.unlocked[el.dataset.id] = true; haptic.ok(); route(); };
+    const bm = inTg ? tg.BiometricManager : null;
+    if (!bm) return open();
+    bm.init(() => {
+      if (!bm.isBiometricAvailable) return open();
+      const go = () => bm.authenticate({ reason: 'Открыть личные факты' }, ok => ok ? open() : haptic.err());
+      bm.isAccessGranted ? go() : bm.requestAccess({ reason: 'Чтобы личные факты открывались только тобой' }, granted => granted ? go() : open());
+    });
+  },
   restore: async el => { await api('/api/trash/restore', { method: 'POST', body: { kind: el.dataset.kind, id: Number(el.dataset.id) } }); haptic.ok(); toast('Вернул'); route(); },
   'user-toggle': async el => { const v = el.getAttribute('aria-checked') !== 'true'; await api('/api/me', { method: 'PATCH', body: { [el.dataset.k]: v ? 1 : 0 } }); el.setAttribute('aria-checked', v); state.me = null; haptic.pick(); },
   holiday: async el => { const d = await api('/api/dates'); const s = new Set(d.enabled); s.has(el.dataset.id) ? s.delete(el.dataset.id) : s.add(el.dataset.id); await api('/api/me', { method: 'PATCH', body: { holidays: [...s] } }); el.setAttribute('aria-checked', s.has(el.dataset.id)); haptic.pick(); },
   'delete-account': () => {
     const go = async ok => { if (!ok) return; await api('/api/me', { method: 'DELETE' }); state.me = null; location.hash = '#/'; toast('Аккаунт и все данные удалены'); };
-    inTg ? tg.showConfirm('Удалить аккаунт и все записи навсегда? Это нельзя отменить', go) : go(confirm('Удалить аккаунт и все записи навсегда? Это нельзя отменить'));
+    const msg = 'Удалить аккаунт, всех людей и все записи? Это нельзя отменить';
+    inTg ? tg.showPopup({ title: 'Удалить всё?', message: msg, buttons: [{ id: 'del', type: 'destructive', text: 'Удалить всё' }, { type: 'cancel' }] }, id => go(id === 'del')) : go(confirm(msg));
   },
 };
 const changeActions = {
@@ -495,10 +645,23 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const fn = actions[el.dataset.act]; if (!fn) return;
   if (el.tagName !== 'A') e.preventDefault();
-  Promise.resolve(fn(el)).catch(err => toast(err.message || 'Не вышло, попробуй ещё раз'));
+  Promise.resolve(fn(el)).catch(err => { haptic.err(); toast(err.message || 'Не вышло. Попробуй ещё раз'); });
 });
 document.addEventListener('change', e => { const el = e.target.closest('[data-act-change]'); if (el) changeActions[el.dataset.actChange]?.(el).catch(err => toast(err.message)); });
-document.addEventListener('input', e => { if (e.target.matches('[data-filter]')) { const v = e.target.value.toLowerCase(); document.querySelectorAll('[data-name]').forEach(n => { n.style.display = n.dataset.name.includes(v) ? '' : 'none'; }); } });
+let searchTimer;
+document.addEventListener('input', e => {
+  if (!e.target.matches('[data-search]')) return;
+  const q = e.target.value.trim(); clearTimeout(searchTimer);
+  const list = document.getElementById('people-list'), out = document.getElementById('search-out');
+  if (q.length < 2) { list.hidden = false; out.innerHTML = ''; return; }
+  searchTimer = setTimeout(async () => {
+    const r = await api('/api/search?q=' + encodeURIComponent(q));
+    list.hidden = true;
+    out.innerHTML = r.length ? `<div class="box" style="margin-top:12px">${r.map(p => row({ lead: av(p), title: p.name, sub: p.hits.length ? p.hits.map(h => h.value).join(' · ') : (p.relation || p.circle || ''), go: `#/person/${p.id}` })).join('')}</div>`
+      : `<div class="neutral">${ic('search')}<span class="grow"><span>Ничего не нашёл по «${esc(q)}»</span><span class="muted">Ищу по именам и всем фактам: «орехи», «38», «пионы»</span></span></div>`;
+  }, 200);
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('g[data-act]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 addEventListener('hashchange', route);
 
 // старт: глубокая ссылка startapp=form_<token>

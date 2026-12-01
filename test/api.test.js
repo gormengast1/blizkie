@@ -69,3 +69,51 @@ test('«Сегодня» отдаёт сводку', async () => {
   assert.equal(status, 200);
   assert.ok(data.people >= 8);
 });
+
+test('предпросмотр при наборе понимает человека и раздел без сохранения', async () => {
+  const { data } = await api('/api/preview', 'POST', { text: 'Тимур не пьёт кофе' });
+  assert.equal(data.items[0].person, 'Тимур');
+  assert.equal(data.items[0].category, 'Нельзя');
+  const recs = (await api('/api/records')).data;
+  assert.ok(!recs.some(r => r.text === 'Тимур не пьёт кофе'));
+});
+
+test('сохранение одним нажатием: без сомнений — сразу в карточку, с сомнением — на проверку', async () => {
+  const people = (await api('/api/people')).data;
+  const tim = people.find(p => p.name === 'Тимур');
+  const ok = (await api('/api/records', 'POST', { text: 'любит Бухару', person_id: tim.id, autosave: true })).data;
+  assert.equal(ok.saved.facts[0].value, 'Бухару');
+  const amb = (await api('/api/records', 'POST', { text: 'Дилноза просила рецепт', autosave: true })).data;
+  assert.equal(amb.saved, undefined);
+  assert.equal(amb.record.status, 'needs_answer');
+});
+
+test('поиск по фактам: «орех» находит Дилнозу', async () => {
+  const { data } = await api('/api/search?q=' + encodeURIComponent('орех'));
+  assert.equal(data[0].name, 'Дилноза');
+  assert.match(data[0].hits[0].value, /орех/i);
+});
+
+test('карточка отдаёт подсказки «чего не знаешь» и подарки', async () => {
+  const people = (await api('/api/people')).data;
+  const bah = people.find(p => p.name === 'Бахтиёр');
+  const { data } = await api(`/api/people/${bah.id}`);
+  assert.ok(data.gaps.some(g => g.category === 'never'));
+  const mad = (await api(`/api/people/${people.find(p => p.name === 'Мадина').id}`)).data;
+  assert.ok(mad.gifts.bought.some(t => /серьги/i.test(t.title)));
+});
+
+test('ответы анкеты видны на «Сегодня» и принимаются', async () => {
+  const t = (await api('/api/today')).data;
+  const draft = t.drafts[0];
+  assert.ok(draft);
+  await api(`/api/facts/${draft.id}`, 'PATCH', { status: 'active' });
+  const t2 = (await api('/api/today')).data;
+  assert.ok(!t2.drafts.some(f => f.id === draft.id));
+});
+
+test('голос без ключа ИИ — понятная ошибка, а не падение', async () => {
+  const r = await fetch(base + '/api/voice', { method: 'POST', headers: { ...headers, 'content-type': 'audio/webm' }, body: new Uint8Array([1, 2, 3]) });
+  assert.equal(r.status, 501);
+  assert.match((await r.json()).error, /боту/);
+});

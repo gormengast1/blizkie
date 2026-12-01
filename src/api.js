@@ -4,6 +4,8 @@ import * as S from './store.js';
 import { one, all, run } from './db.js';
 import { verifyInitData } from './auth.js';
 import { processRecord, commitDraft, undoRecord, resolveAmbiguity } from './records.js';
+import { parseRules } from './parser/rules.js';
+import { aiEnabled, transcribe } from './parser/ai.js';
 import { answer } from './ask.js';
 import { config } from './config.js';
 import { localParts } from './time.js';
@@ -23,7 +25,7 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
   const on = (m, p, fn) => R.push([m, new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn]);
   const N = v => Number(v);
 
-  on('GET', '/api/me', ({ uid }) => ({ user: S.getUser(db, uid), circles: S.circles(db, uid), counts: one(db, 'SELECT (SELECT COUNT(*) FROM people WHERE user_id = ? AND deleted_at IS NULL) people, (SELECT COUNT(*) FROM facts WHERE user_id = ? AND deleted_at IS NULL) facts', uid, uid) }));
+  on('GET', '/api/me', ({ uid }) => ({ ai: aiEnabled(), bot: botUsername, user: S.getUser(db, uid), circles: S.circles(db, uid), counts: one(db, 'SELECT (SELECT COUNT(*) FROM people WHERE user_id = ? AND deleted_at IS NULL) people, (SELECT COUNT(*) FROM facts WHERE user_id = ? AND deleted_at IS NULL) facts', uid, uid) }));
   on('PATCH', '/api/me', ({ uid, body }) => S.updateUser(db, uid, body));
   on('DELETE', '/api/me', ({ uid }) => {
     for (const t of ['facts', 'people', 'records', 'tasks', 'meetings', 'questionnaires', 'circles', 'ai_usage', 'sent_notifications']) run(db, `DELETE FROM ${t} WHERE user_id = ?`, uid);
@@ -46,7 +48,8 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
     const facts = S.listFacts(db, uid, person.id, { includePrivate: unlocked });
     const hidden = unlocked ? 0 : one(db, 'SELECT COUNT(*) n FROM facts WHERE person_id = ? AND private = 1 AND deleted_at IS NULL', person.id).n;
     const tasks = S.listTasks(db, uid).filter(t => t.person_id === person.id);
-    return { person, facts, hidden_private: hidden, tasks, influence: facts.filter(f => f.shaping || f.category === 'influence') };
+    const gifts = { ideas: facts.filter(f => f.category === 'gift_idea'), bought: tasks.filter(t => t.done_at && /куп|подар/i.test(t.title)) };
+    return { person, facts, hidden_private: hidden, tasks, gifts, gaps: S.gaps(db, uid, person.id), influence: facts.filter(f => f.shaping || f.category === 'influence') };
   });
   on('PATCH', '/api/people/:id', ({ uid, p, body }) => S.updatePerson(db, uid, N(p.id), body));
   on('DELETE', '/api/people/:id', ({ uid, p }) => { S.trashPerson(db, uid, N(p.id)); return { ok: true, days: config.rules.trashDays }; });
@@ -60,13 +63,31 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
   on('POST', '/api/records', async ({ uid, body }) => {
     const rec = S.addRecord(db, uid, { kind: 'text', text: String(body.text || '').slice(0, 4000) });
     if (body.offline) return rec;
-    const { record, draft } = await processRecord(db, uid, rec, { personId: body.person_id ? N(body.person_id) : null });
+    let { record, draft } = await processRecord(db, uid, rec, { personId: body.person_id ? N(body.person_id) : null });
+    // Ответ на вопрос дня: раздел известен из вопроса
+    if (body.category && S.CATEGORIES[body.category] && draft.items.some(i => i.unsure)) {
+      draft.items = draft.items.map(i => i.unsure ? { ...i, category: body.category, unsure: false } : i);
+      record = S.updateRecord(db, record.id, { draft });
+    }
+    // Сохранить сразу, если сомнений нет: проверка — тостом «Вернуть», а не лишним экраном
+    if (body.autosave && record.status === 'parsed' && !draft.items.some(i => i.unsure)) return { record, draft, saved: commitDraft(db, uid, record.id) };
     return { record, draft };
   });
   on('POST', '/api/records/:id/commit', ({ uid, p, body }) => commitDraft(db, uid, N(p.id), body));
   on('POST', '/api/records/:id/undo', ({ uid, p }) => { undoRecord(db, uid, N(p.id)); return { ok: true }; });
   on('POST', '/api/records/:id/resolve', async ({ uid, p, body }) => resolveAmbiguity(db, uid, N(p.id), N(body.person_id)));
 
+  // Предпросмотр при наборе — только правила, без ИИ и без записи в базу
+  on('POST', '/api/preview', ({ uid, body }) => {
+    const u = S.getUser(db, uid);
+    const d = parseRules(String(body.text || '').slice(0, 1000), S.listPeople(db, uid), { defaultPersonId: body.person_id ? N(body.person_id) : null, today: localParts(new Date(), u.tz).day });
+    return { items: d.items.map(i => ({ person_id: i.person_id, person: i.person, category: S.CATEGORIES[i.category], value: i.value, unsure: i.unsure })), tasks: d.tasks, meeting: d.meeting, birthday: d.birthday, ambiguous: d.ambiguous };
+  });
+  on('GET', '/api/search', ({ uid, q }) => S.search(db, uid, q.get('q') || ''));
+  on('POST', '/api/voice', async ({ body }) => {
+    if (!aiEnabled()) throw S.httpError(501, 'Распознавание голоса не подключено. Скажи то же боту в чате или напиши текстом');
+    return { text: await transcribe(body.audio, 'voice.webm') };
+  });
   on('GET', '/api/tasks', ({ uid }) => S.listTasks(db, uid));
   on('POST', '/api/tasks', ({ uid, body }) => S.addTask(db, uid, body));
   on('PATCH', '/api/tasks/:id', ({ uid, p, body }) => S.updateTask(db, uid, N(p.id), body));
@@ -137,7 +158,7 @@ export async function handleApi(req, res, url, R, user) {
     if (m !== req.method) continue;
     const match = url.pathname.match(re);
     if (!match) continue;
-    const body = ['POST', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
+    const body = (req.headers['content-type'] || '').startsWith('audio/') ? { audio: await readRaw(req) } : ['POST', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
     try {
       const out = await fn({ uid: user.id, tgUser: user, p: match.groups || {}, q: url.searchParams, body });
       return send(res, 200, out ?? { ok: true });
@@ -146,6 +167,13 @@ export async function handleApi(req, res, url, R, user) {
   return send(res, 404, { error: 'Нет такого адреса' });
 }
 
+export function readRaw(req, limit = 10e6) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let n = 0;
+    req.on('data', c => { n += c.length; if (n > limit) { reject(S.httpError(413, 'Запись слишком длинная')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks))); req.on('error', reject);
+  });
+}
 export function readJson(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
     let data = '';

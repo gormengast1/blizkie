@@ -77,7 +77,7 @@ function cleanValue(clause, mention) {
   if (mention) v = v.replace(new RegExp(`(^|[^\\p{L}])${escapeRe(mention.word)}([^\\p{L}]|$)`, 'iu'), '$1$2');
   v = v.replace(/^\s*(у|про|о|об|а|и|еще|ещё|кстати|она|он)\s+/iu, '').replace(/\s+/g, ' ').replace(/^[\s,:—-]+|[\s,.;:—-]+$/g, '');
   v = v.replace(/\s+(для|у|с|со|о|об|про|к|ко)$/iu, '');
-  v = v.replace(/^(любит|нравится|обожает|нельзя|аллергия на|мечтает о|мечтает|хочет)\s+/iu, '');
+  v = v.replace(/^(любит|нравится|обожает|нельзя|аллергия на|мечтает о|мечтает|хочет|в детстве)(\s+|$)/iu, '');
   return v ? v[0].toUpperCase() + v.slice(1) : '';
 }
 
@@ -99,7 +99,7 @@ export function parseRules(text, people, { defaultPersonId = null, today = new D
     const who = unique[0]?.person || fallback;
     const day = parseDayRef(text, today) || today;
     if (who) draft.meeting = { person_id: who.id, person: who.name, day, time: `${tm[1].padStart(2, '0')}:${tm[2]}`, title: cleanValue(meet[0], null) };
-    if (who || draft.ambiguous.length) return draft;
+    if (!who && draft.ambiguous.length) return draft;
   }
 
   const clauses = text.split(/[.;!?\n]+|,\s*(?:а|и|ещё|еще|кстати)\s+|\s+и\s+(?=(?:она|он|ещё|еще|в детстве|у неё|у него)\b)/iu).map(s => s.trim()).filter(Boolean);
@@ -107,10 +107,11 @@ export function parseRules(text, people, { defaultPersonId = null, today = new D
   for (const clause of clauses) {
     let cm = findMentions(clause, people).filter(m => !draft.ambiguous.some(a => a.options.some(o => o.id === m.person.id)));
     // Человек выбран заранее: притяжательное «мамины манты» — это про предмет, а не про маму
-    if (defaultPersonId) cm = cm.filter(m => !/(ин|ина|ины|ино|ин\p{L})$/u.test(m.word));
+    if (defaultPersonId) cm = cm.filter(m => !(/(ин|ина|ины|ино)$/u.test(m.word) && !/ин[аы]?$/u.test(m.person.name.split(' ')[0].toLowerCase())));
     if (cm.length) current = resolved.has(cm[0].person.id) ? fallback : cm[0].person;
     if (!current) { if (!draft.ambiguous.length) draft.unknownPerson = clause; continue; }
     const mention = cm[0];
+    if (draft.meeting && MEET_RE.test(clause) && TIME_RE.test(clause)) continue; // эта часть фразы — встреча
     // День рождения
     if (/(день рождени|др\b|tug'?ilgan)/iu.test(clause)) {
       const day = parseDayRef(clause, today);
@@ -123,7 +124,11 @@ export function parseRules(text, people, { defaultPersonId = null, today = new D
     let category = 'other';
     for (const [cat, re] of CAT_RULES) if (re.test(clause)) { category = cat; break; }
     if (/в детстве|детств|бабушк|дедушк|переезд|вырос/iu.test(clause)) category = 'influence';
-    const value = cleanValue(clause, mention);
+    let value = cleanValue(clause, mention);
+    if (category === 'size') { // единый вид размера: «Обувь 38», «Кольцо 16,5», «Одежда M»
+      const m = clause.match(/(обув\p{L}*|кольц\p{L}*|одежд\p{L}*)\D{0,20}?(\d{2}(?:[.,]\d)?|xs|s|m|l|xl)\b/iu);
+      if (m) { const k = m[1].toLowerCase(); value = `${k.startsWith('об') ? 'Обувь' : k.startsWith('ко') ? 'Кольцо' : 'Одежда'} ${m[2].toUpperCase()}`; }
+    }
     if (value) draft.items.push({ person_id: current.id, person: current.name, category, value, unsure: category === 'other' });
   }
   return draft;

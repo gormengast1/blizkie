@@ -230,7 +230,9 @@ export function today(db, uid, now = new Date()) {
   const pending = one(db, "SELECT COUNT(*) n FROM records WHERE user_id = ? AND status IN ('pending','deferred') AND deleted_at IS NULL", uid).n;
   const tasks = listTasks(db, uid).filter(t => !t.done_at);
   const checks = all(db, "SELECT f.*, p.name AS person FROM facts f JOIN people p ON p.id = f.person_id WHERE f.user_id = ? AND f.status = 'check' AND f.deleted_at IS NULL LIMIT 3", uid);
-  return { day, people: people.length, question: questionOfDay(db, uid, day, people), meetings, dates, pause: pause.slice(0, 2), pending, tasks: tasks.slice(0, 5), tasks_open: tasks.length, checks };
+  const drafts = all(db, "SELECT f.*, p.name AS person, p.color FROM facts f JOIN people p ON p.id = f.person_id WHERE f.user_id = ? AND f.status = 'draft' AND f.deleted_at IS NULL AND p.deleted_at IS NULL ORDER BY f.id", uid);
+  const factsTotal = one(db, "SELECT COUNT(*) n FROM facts WHERE user_id = ? AND status IN ('active','check') AND deleted_at IS NULL", uid).n;
+  return { day, facts_total: factsTotal, drafts, people_list: people.slice(0, 3).map(p => ({ id: p.id, name: p.name, color: p.color })), people: people.length, question: questionOfDay(db, uid, day, people), meetings, dates, pause: pause.slice(0, 2), pending, tasks: tasks.slice(0, 5), tasks_open: tasks.length, checks };
 }
 
 export function upcomingDates(db, uid, day, horizon = 120) {
@@ -258,10 +260,11 @@ export const HOLIDAYS = [
 ];
 
 // Вопрос дня: только в приложении, никогда уведомлением (У11); без здоровья
+// Вопрос и раздел, куда ляжет ответ: ответ не нужно проверять отдельным шагом
 const QUESTIONS = [
-  'Что {dat} точно нельзя: еда, цветы, темы?', 'Какой у {gen} размер обуви?', 'Какое блюдо {nom} любит больше всего?',
-  'О чём {nom} мечтает в этом году?', 'Какая песня у {gen} любимая?', 'Как {nom} любит отдыхать?',
-  'Какой подарок {nom} вспоминает до сих пор?', 'Чего {nom} не любит?', 'Где {dat} хочется побывать?',
+  ['Что {dat} точно нельзя: еда, цветы, темы?', 'never'], ['Какой у {gen} размер обуви?', 'size'], ['Какое блюдо {nom} любит больше всего?', 'food'],
+  ['О чём {nom} мечтает в этом году?', 'gift_idea'], ['Какая песня у {gen} любимая?', 'likes'], ['Как {nom} любит отдыхать?', 'likes'],
+  ['Какой подарок {nom} вспоминает до сих пор?', 'likes'], ['Чего {nom} не любит?', 'never'], ['Где {dat} хочется побывать?', 'gift_idea'],
 ];
 export function questionOfDay(db, uid, day, people) {
   if (!people.length) return null;
@@ -269,7 +272,29 @@ export function questionOfDay(db, uid, day, people) {
   const pool = close.length ? close : people;
   const seed = [...day].reduce((s, c) => s + c.charCodeAt(0), 0);
   const p = pool[seed % pool.length];
-  return { person_id: p.id, person: p.name, color: p.color, text: QUESTIONS[seed % QUESTIONS.length].replace(/\{(nom|gen|dat)\}/g, (_, k) => decline(p.name, k)), person_pre: decline(p.name, 'pre') };
+  const [q, category] = QUESTIONS[seed % QUESTIONS.length];
+  return { person_id: p.id, person: p.name, color: p.color, category, text: q.replace(/\{(nom|gen|dat)\}/g, (_, k) => decline(p.name, k)) };
+}
+
+// ---------- поиск по именам и фактам (как в Clay: «орехи» находит Дилнозу) ----------
+export function search(db, uid, q) {
+  const s = q.trim().toLowerCase(); if (s.length < 2) return [];
+  const out = [];
+  for (const p of listPeople(db, uid)) {
+    const nameHit = p.name.toLowerCase().includes(s) || (p.relation || '').toLowerCase().includes(s);
+    const facts = listFacts(db, uid, p.id).filter(f => f.value.toLowerCase().includes(s) || (CATEGORIES[f.category] || '').toLowerCase().includes(s));
+    if (nameHit || facts.length) out.push({ ...p, hits: facts.slice(0, 3).map(f => ({ id: f.id, value: f.value, category: f.category })) });
+  }
+  return out;
+}
+
+// ---------- чего не знаешь (подсказки, как в Apple Journal) ----------
+const GAP_PROMPTS = [['never', 'Что нельзя: еда, цветы, темы', 'Нельзя '], ['likes', 'Что любит', 'Любит '], ['size', 'Размер обуви или одежды', 'Размер обуви '], ['gift_idea', 'О чём мечтает', 'Мечтает о '], ['date', 'День рождения', 'День рождения ']];
+export function gaps(db, uid, personId) {
+  const p = getPerson(db, uid, personId); if (!p) return [];
+  const have = new Set(listFacts(db, uid, personId, { includePrivate: true }).map(f => f.category));
+  if (p.birthday) have.add('date');
+  return GAP_PROMPTS.filter(([c]) => !have.has(c)).map(([category, label, template]) => ({ category, label, template }));
 }
 
 // ---------- экспорт ----------
