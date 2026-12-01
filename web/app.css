@@ -1,0 +1,132 @@
+/* Близкие — токены дизайн-системы v7. Гранат только у главного действия и зёрнышка. */
+:root {
+  --bg: #F9F6F2; --surface: #FFFDFB; --raised: #F4EFEA; --line: rgba(36,29,27,.08);
+  --text: #241D1B; --text2: #5C5350; --text3: #716A67;
+  --accent: #B02A2D; --on: #FFFFFF; --soft: #FFEBE9; --ink: #9E2225; --pos: #3F774D; --seedq: #C9BFB8;
+  --dim: rgba(36,29,27,.4); --shadow: 0 8px 24px rgba(36,29,27,.12);
+  --r-s: 8px; --r-m: 12px; --r-l: 16px; --r-xl: 20px; --r-sheet: 24px;
+  --ease: cubic-bezier(.23,1,.32,1);
+  /* цвета людей: soft mid deep ink light */
+  --tur-soft:#B0EBEA; --tur-mid:#5ECBCB; --tur-deep:#005959; --tur-ink:#004747; --tur-light:#DCF9F8;
+  --saf-soft:#F6D9B2; --saf-mid:#E1AD63; --saf-deep:#694500; --saf-ink:#543600; --saf-light:#FEEFDC;
+  --laz-soft:#C9E0FF; --laz-mid:#87BAFD; --laz-deep:#0B4C92; --laz-ink:#083C75; --laz-light:#E9F3FF;
+  --pis-soft:#CAE8C3; --pis-mid:#91C985; --pis-deep:#1C5D07; --pis-ink:#154A06; --pis-light:#E8F7E4;
+  --plum-soft:#FACFEB; --plum-mid:#E79BCE; --plum-deep:#782963; --plum-ink:#60204F; --plum-light:#FFEBF7;
+  --apr-soft:#FFD4BC; --apr-mid:#F0A276; --apr-deep:#7B3600; --apr-ink:#632A00; --apr-light:#FFEEE5;
+}
+[data-theme="dark"] {
+  --bg: #15100F; --surface: #1E1917; --raised: #2B2523; --line: rgba(238,234,231,.10);
+  --text: #EEEAE7; --text2: #BBB7B2; --text3: #9C9793;
+  --accent: #DB6C66; --on: #15100F; --soft: #442321; --ink: #ED8C84; --pos: #7FB08A; --seedq: #5A524E;
+  --dim: rgba(0,0,0,.55); --shadow: 0 8px 24px rgba(0,0,0,.32);
+  --tur-soft:#023536; --tur-mid:#138282; --tur-deep:#36BABA; --tur-ink:#B8E9E8; --tur-light:#031A1A;
+  --saf-soft:#3C2A0E; --saf-mid:#936823; --saf-deep:#CA933E; --saf-ink:#F2DABA; --saf-light:#1E1406;
+  --laz-soft:#1C2F46; --laz-mid:#4773AB; --laz-deep:#69A1E8; --laz-ink:#C9E0FF; --laz-light:#0C1723;
+  --pis-soft:#20341B; --pis-mid:#518046; --pis-deep:#75B168; --pis-ink:#CDE7C7; --pis-light:#0F190C;
+  --plum-soft:#3E2336; --plum-mid:#985984; --plum-deep:#D080B6; --plum-ink:#F6D2E9; --plum-light:#1F111A;
+  --apr-soft:#422616; --apr-mid:#A05F38; --apr-deep:#DA8757; --apr-ink:#FBD5C1; --apr-light:#211209;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 400 15px/20px Onest, system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; min-height: 100vh; }
+a { color: inherit; text-decoration: none; }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; left: -9999px; }
+h1 { margin: 0; font-size: 28px; line-height: 32px; font-weight: 500; }
+h2 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 500; }
+.muted { font-size: 13px; line-height: 16px; color: var(--text3); }
+.t2 { color: var(--text2); }
+main { padding: 0 0 128px; max-width: 720px; margin: 0 auto; }
+main.has-main { padding-bottom: 104px; }
+
+/* шапка экрана */
+.head { padding: 20px 20px 0; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.head .sub { display: block; margin-bottom: 4px; }
+.iconbtn { flex: none; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--raised); color: var(--text2); display: inline-flex; align-items: center; justify-content: center; }
+.sec { display: flex; align-items: baseline; justify-content: space-between; padding: 24px 20px 8px; }
+.sec h3 { margin: 0; font-size: 15px; font-weight: 500; color: var(--text2); }
+
+/* карточки и строки */
+.box { margin: 0 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; }
+.tile { margin: 12px 16px 0; padding: 16px; border-radius: var(--r-xl); background: var(--surface); border: 1px solid var(--line); }
+.row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; width: 100%; text-align: left; border: 0; background: transparent; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.neutral { margin: 12px 16px 0; padding: 12px 16px; border-radius: var(--r-l); background: var(--raised); display: flex; gap: 12px; align-items: flex-start; }
+.neutral .grow { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+
+/* кнопки */
+.btn { height: 48px; padding: 0 20px; border: 0; border-radius: var(--r-m); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: transform 150ms var(--ease); }
+.btn:active { transform: scale(.97); }
+.btn.primary { background: var(--accent); color: var(--on); }
+.btn.dark { background: var(--text); color: var(--bg); }
+.btn.ghost { background: var(--surface); border: 1px solid var(--line); color: var(--text); }
+.btn.pill { height: 44px; border-radius: 22px; }
+.btn[disabled] { background: var(--raised); color: var(--text3); }
+.btn.wide { width: 100%; }
+.chip { flex: none; height: 40px; padding: 0 14px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); display: inline-flex; align-items: center; gap: 8px; }
+.chip.small { height: 36px; border-radius: 18px; font-size: 13px; }
+.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: transparent; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.scroller { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 0; scrollbar-width: none; }
+.pill { flex: none; height: 24px; padding: 0 8px; border-radius: 12px; background: var(--raised); color: var(--text2); font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.switch { flex: none; width: 48px; height: 28px; border-radius: 14px; background: var(--seedq); position: relative; border: 0; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: var(--surface); transition: transform 150ms var(--ease); }
+.switch[aria-checked="true"] { background: var(--text); }
+.switch[aria-checked="true"]::after { transform: translateX(20px); }
+.field { width: 100%; height: 48px; padding: 0 16px; border-radius: var(--r-m); border: 1px solid var(--line); background: var(--surface); }
+textarea.field { height: auto; min-height: 88px; padding: 12px 16px; resize: vertical; }
+.field:focus { border-color: var(--accent); outline: none; }
+.search { margin: 16px 16px 0; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 22px; background: var(--raised); color: var(--text3); }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; outline: none; color: var(--text); }
+
+/* аватары и цвета людей */
+.av { flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 500; }
+[data-theme="dark"] .av { background: var(--c-deep) !important; color: var(--c-light) !important; }
+.c-tur { --c-soft: var(--tur-soft); --c-mid: var(--tur-mid); --c-deep: var(--tur-deep); --c-ink: var(--tur-ink); --c-light: var(--tur-light); }
+.c-saf { --c-soft: var(--saf-soft); --c-mid: var(--saf-mid); --c-deep: var(--saf-deep); --c-ink: var(--saf-ink); --c-light: var(--saf-light); }
+.c-laz { --c-soft: var(--laz-soft); --c-mid: var(--laz-mid); --c-deep: var(--laz-deep); --c-ink: var(--laz-ink); --c-light: var(--laz-light); }
+.c-pis { --c-soft: var(--pis-soft); --c-mid: var(--pis-mid); --c-deep: var(--pis-deep); --c-ink: var(--pis-ink); --c-light: var(--pis-light); }
+.c-plum { --c-soft: var(--plum-soft); --c-mid: var(--plum-mid); --c-deep: var(--plum-deep); --c-ink: var(--plum-ink); --c-light: var(--plum-light); }
+.c-apr { --c-soft: var(--apr-soft); --c-mid: var(--apr-mid); --c-deep: var(--apr-deep); --c-ink: var(--apr-ink); --c-light: var(--apr-light); }
+.person-tile { background: var(--c-soft); color: var(--c-ink); border: 0; }
+.seed { display: inline-block; flex: none; width: 6px; height: 8px; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; background: var(--accent); }
+
+/* вкладки */
+.tabbar { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); max-width: 688px; margin: 0 auto; display: flex; gap: 8px; align-items: center; z-index: 10; }
+.tabbar nav { flex: 1; display: flex; justify-content: space-between; padding: 4px; border-radius: 28px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.tabbar nav a { box-sizing: border-box; height: 48px; min-width: 48px; padding: 0 12px; border-radius: 24px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--text2); font-weight: 500; }
+.tabbar nav a[aria-current="page"] { background: var(--text); color: var(--bg); padding: 0 16px; }
+.tabbar nav a:not([aria-current="page"]) span { position: absolute; left: -9999px; }
+.fab { flex: none; width: 56px; height: 56px; border-radius: 28px; border: 0; background: var(--accent); color: var(--on); display: inline-flex; align-items: center; justify-content: center; box-shadow: var(--shadow); }
+
+/* нижняя кнопка вне Telegram (в Telegram — MainButton) */
+.mainbar { position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); z-index: 10; }
+.in-tg .mainbar { display: none; }
+.in-tg main.has-main { padding-bottom: 32px; }
+
+/* лист снизу */
+.dim { position: fixed; inset: 0; background: var(--dim); z-index: 20; animation: fade 200ms var(--ease); }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; max-width: 720px; margin: 0 auto; max-height: 92vh; overflow: auto; background: var(--surface); border-radius: var(--r-sheet) var(--r-sheet) 0 0; padding: 8px 20px calc(24px + env(safe-area-inset-bottom)); z-index: 21; animation: up 250ms var(--ease); }
+.sheet .grab { display: block; width: 36px; height: 4px; border-radius: 2px; background: var(--seedq); margin: 0 auto 12px; }
+@keyframes up { from { transform: translateY(24px); opacity: 0; } }
+@keyframes fade { from { opacity: 0; } }
+.toast { position: fixed; left: 16px; right: 16px; bottom: calc(96px + env(safe-area-inset-bottom)); max-width: 688px; margin: 0 auto; padding: 8px 8px 8px 16px; min-height: 52px; border-radius: var(--r-l); background: var(--text); color: var(--bg); display: flex; align-items: center; gap: 12px; z-index: 30; animation: up 200ms var(--ease); }
+.toast button { height: 36px; padding: 0 12px; border: 0; border-radius: 18px; background: rgba(249,246,242,.16); color: var(--bg); font-weight: 500; }
+
+/* скелет */
+.skel { display: block; border-radius: 8px; background: var(--raised); }
+
+/* план дня, большие числа */
+.bignum { flex: none; width: 64px; height: 64px; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--c-deep); color: var(--c-light); }
+.bignum b { font-size: 28px; line-height: 28px; font-weight: 500; }
+.check { flex: none; width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--text3); background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.check[aria-checked="true"] { border: 0; background: var(--c-deep, var(--text)); color: var(--c-light, var(--bg)); }
+
+/* шире: Telegram Desktop */
+@media (min-width: 680px) {
+  .card-layout { display: grid; grid-template-columns: 344px 1fr; gap: 8px; align-items: start; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -1,0 +1,12 @@
+services:
+  blizkie:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/blizkie.db
+      BOT_MODE: webhook
+    volumes:
+      - ./data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
