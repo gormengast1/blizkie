@@ -6,6 +6,9 @@ import { verifyInitData } from './auth.js';
 import { processRecord, commitDraft, undoRecord, resolveAmbiguity } from './records.js';
 import { parseRules } from './parser/rules.js';
 import { aiEnabled, transcribe } from './parser/ai.js';
+import * as F from './film/store.js';
+import { profileFromLetterboxd } from './film/letterboxd.js';
+import { kkEnabled, fetchProfile, screenings } from './film/kinokubrik.js';
 import { answer } from './ask.js';
 import { config } from './config.js';
 import { localParts } from './time.js';
@@ -34,7 +37,12 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
     return { ok: true };
   });
   on('PATCH', '/api/circles/:id', ({ uid, p, body }) => { S.updateCircle(db, uid, N(p.id), body.contact_every_days ?? null); return S.circles(db, uid); });
-  on('GET', '/api/today', ({ uid }) => S.today(db, uid));
+  on('GET', '/api/today', ({ uid }) => {
+    const t = S.today(db, uid);
+    const bd = t.dates.find(d => d.kind === 'birthday');
+    if (bd) { const f = F.personFilms(db, uid, bd.person_id); if (f.linked && f.gifts[0]) t.film_gift = { person_id: bd.person_id, ...f.gifts[0] }; }
+    return t;
+  });
 
   on('GET', '/api/people', ({ uid }) => S.listPeople(db, uid));
   on('POST', '/api/people', ({ uid, body }) => {
@@ -88,6 +96,29 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
     if (!aiEnabled()) throw S.httpError(501, 'Распознавание голоса не подключено. Скажи то же боту в чате или напиши текстом');
     return { text: await transcribe(body.audio, 'voice.webm') };
   });
+  // ---------- кино ----------
+  on('GET', '/api/people/:id/films', async ({ uid, p }) => F.personFilms(db, uid, N(p.id), { screenings: await screenings(config.kk.city) }));
+  on('DELETE', '/api/people/:id/films', ({ uid, p }) => { F.removeProfile(db, uid, N(p.id)); return { ok: true }; });
+  on('POST', '/api/people/:id/film-invite', ({ uid, p }) => { const token = F.createInvite(db, uid, N(p.id)); return { token, link: botUsername ? `https://t.me/${botUsername}?startapp=film_${token}` : null }; });
+  on('GET', '/api/me/films', ({ uid }) => { const pr = F.loadProfile(db, uid, null); return pr ? { linked: true, source: pr.source, username: pr.username, films: pr.films.length } : { linked: false }; });
+  on('POST', '/api/me/films', ({ uid, body }) => {
+    if (!body.raw) throw S.httpError(400, 'Пришли ZIP-архив экспорта Letterboxd');
+    const pr = profileFromLetterboxd(body.raw); F.saveProfile(db, uid, null, pr); return { linked: true, username: pr.username, films: pr.films.length };
+  });
+  on('DELETE', '/api/me/films', ({ uid }) => { db.prepare('DELETE FROM film_items WHERE profile_id IN (SELECT id FROM film_profiles WHERE user_id = ? AND person_id IS NULL)').run(uid); db.prepare('DELETE FROM film_profiles WHERE user_id = ? AND person_id IS NULL').run(uid); return { ok: true }; });
+  // Экран согласия для того, чьё это кино
+  on('GET', '/api/film-invite/:token', ({ p }) => { const i = F.getInvite(db, p.token); return { inviter: i.inviter, accepted: Boolean(i.accepted_at), kinokubrik: kkEnabled(), scopes: F.SCOPES }; });
+  on('POST', '/api/film-invite/:token/accept', async ({ p, q, body, tgUser }) => {
+    const scopes = (q.get('scopes') || body.scopes?.join?.(',') || F.SCOPES.join(',')).split(',');
+    let profile;
+    if (body.raw) profile = profileFromLetterboxd(body.raw);
+    else if (kkEnabled()) profile = await fetchProfile(tgUser.id, scopes);
+    if (!profile) throw S.httpError(400, kkEnabled() ? 'В Кинокубрике нет твоего профиля. Загрузи экспорт Letterboxd' : 'Загрузи экспорт Letterboxd: Settings → Import & Export → Export your data');
+    const r = F.acceptInvite(db, p.token, tgUser.id, profile, scopes);
+    if (tg) tg.send(F.getInvite(db, p.token).user_id, `${tgUser.first_name || 'Человек'} открыл(а) тебе своё кино: ${profile.films.length} фильмов. Смотри в карточке`).catch(() => {});
+    return { ok: true, inviter: r.inviter, scopes: r.scopes, films: profile.films.length };
+  });
+  on('POST', '/api/films/revoke-all', ({ tgUser }) => ({ ok: true, removed: F.revokeBySubject(db, tgUser.id) }));
   on('GET', '/api/tasks', ({ uid }) => S.listTasks(db, uid));
   on('POST', '/api/tasks', ({ uid, body }) => S.addTask(db, uid, body));
   on('PATCH', '/api/tasks/:id', ({ uid, p, body }) => S.updateTask(db, uid, N(p.id), body));
@@ -96,7 +127,8 @@ export function routes(db, { tg = null, botUsername = '' } = {}) {
   on('GET', '/api/meetings/:id/brief', ({ uid, p }) => {
     const m = one(db, 'SELECT m.*, p.name AS person, p.color FROM meetings m JOIN people p ON p.id = m.person_id WHERE m.id = ? AND m.user_id = ?', N(p.id), uid);
     if (!m) throw S.httpError(404, 'Нет встречи');
-    return { meeting: m, ...S.brief(db, uid, m.person_id) };
+    const f = F.personFilms(db, uid, m.person_id);
+    return { meeting: m, ...S.brief(db, uid, m.person_id), film: f.linked ? { shared: f.shared[0] || null, together: f.together[0] || null, recent: f.summary.recent[0] || null } : null };
   });
   on('GET', '/api/dates', ({ uid }) => { const u = S.getUser(db, uid); return { dates: S.upcomingDates(db, uid, localParts(new Date(), u.tz).day, 120), holidays: S.HOLIDAYS, enabled: JSON.parse(u.holidays) }; });
   on('POST', '/api/ask', ({ uid, body }) => answer(db, uid, String(body.q || '').slice(0, 500)));
@@ -158,7 +190,8 @@ export async function handleApi(req, res, url, R, user) {
     if (m !== req.method) continue;
     const match = url.pathname.match(re);
     if (!match) continue;
-    const body = (req.headers['content-type'] || '').startsWith('audio/') ? { audio: await readRaw(req) } : ['POST', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
+    const ct = req.headers['content-type'] || '';
+    const body = ct.startsWith('audio/') ? { audio: await readRaw(req) } : /zip|octet-stream/.test(ct) ? { raw: await readRaw(req, 60e6) } : ['POST', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
     try {
       const out = await fn({ uid: user.id, tgUser: user, p: match.groups || {}, q: url.searchParams, body });
       return send(res, 200, out ?? { ok: true });

@@ -1,0 +1,73 @@
+openapi: 3.1.0
+info: { title: Близкие ↔ Кинокубрик, version: 0.1.0, description: "Все запросы подписаны: X-KK-Timestamp (unix, окно 300 с) и X-KK-Signature = hex(HMAC-SHA256(secret, ts.METHOD.path?query.body))" }
+components:
+  securitySchemes:
+    kkSignature: { type: apiKey, in: header, name: X-KK-Signature }
+  schemas:
+    Film:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string }
+        year: { type: [integer, "null"] }
+        uri: { type: [string, "null"] }
+        rating: { type: [number, "null"], minimum: 0.5, maximum: 5, description: "только при scope ratings" }
+        liked: { type: boolean }
+        watched: { type: boolean }
+        watchlist: { type: boolean, description: "только при scope watchlist" }
+        rewatches: { type: integer }
+        last_watched: { type: [string, "null"], format: date }
+        favorite: { type: boolean, description: "только при scope favorites" }
+        added: { type: [string, "null"], format: date }
+    Webhook:
+      type: object
+      required: [event, telegram_id]
+      properties:
+        event: { enum: [film.rated, film.watched, watchlist.added, watchlist.removed, link.revoked, user.deleted] }
+        telegram_id: { type: integer }
+        film: { $ref: '#/components/schemas/Film' }
+        at: { type: string, format: date }
+security: [{ kkSignature: [] }]
+servers:
+  - { url: https://blizkie.example, description: "Близкие (вызывает Кинокубрик)" }
+  - { url: https://kk.example, description: "Кинокубрик (вызывают Близкие)" }
+paths:
+  /kk/v1/linked:
+    get:
+      summary: "Кто открыл кино (на стороне Близких). Только id — без имён и фактов"
+      servers: [{ url: https://blizkie.example }]
+      parameters: [{ name: telegram_id, in: query, required: true, schema: { type: integer } }]
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  telegram_id: { type: integer }
+                  linked: { type: array, items: { type: object, additionalProperties: false, properties: { telegram_id: { type: integer }, mutual: { type: boolean } } } }
+        "401": { description: неверная подпись }
+  /kk/webhook:
+    post:
+      summary: "События Кинокубрика (на стороне Близких)"
+      servers: [{ url: https://blizkie.example }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/Webhook' } } } }
+      responses: { "200": { description: применено }, "401": { description: неверная подпись } }
+  /v1/users/by-telegram/{telegram_id}/films:
+    get:
+      summary: "Кинопрофиль пользователя в пределах разрешений (на стороне Кинокубрика)"
+      servers: [{ url: https://kk.example }]
+      parameters:
+        - { name: telegram_id, in: path, required: true, schema: { type: integer } }
+        - { name: scopes, in: query, required: true, schema: { type: string, example: "ratings,watchlist,favorites" } }
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { username: { type: string }, films: { type: array, items: { $ref: '#/components/schemas/Film' } } } } } } }
+        "404": { description: нет такого пользователя или он не дал согласие }
+  /v1/kinoclub/screenings:
+    get:
+      summary: "Ближайшие показы Киноклуба (кэш на стороне Близких — 1 час)"
+      servers: [{ url: https://kk.example }]
+      parameters: [{ name: city, in: query, schema: { type: string, default: Tashkent } }]
+      responses:
+        "200": { content: { application/json: { schema: { type: object, properties: { screenings: { type: array, items: { type: object, properties: { title: { type: string }, year: { type: integer }, at: { type: string, format: date-time }, place: { type: string } } } } } } } } }

@@ -96,6 +96,25 @@ CREATE TABLE IF NOT EXISTS sent_notifications (
   user_id INTEGER NOT NULL, day TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (user_id, day, kind, ref)
 );
+-- Кино: профиль человека (person_id) или самого пользователя (person_id IS NULL)
+CREATE TABLE IF NOT EXISTS film_profiles (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL, person_id INTEGER,
+  source TEXT NOT NULL,                 -- letterboxd | kinokubrik
+  username TEXT, subject_telegram_id INTEGER,
+  scopes TEXT NOT NULL DEFAULT '["ratings","watchlist","favorites"]',
+  imported_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS film_items (
+  profile_id INTEGER NOT NULL, title TEXT NOT NULL, year INTEGER, uri TEXT,
+  rating REAL, liked INTEGER, watched INTEGER, watchlist INTEGER, rewatches INTEGER, last_watched TEXT, favorite INTEGER, added TEXT
+);
+CREATE INDEX IF NOT EXISTS film_items_profile ON film_items(profile_id);
+CREATE TABLE IF NOT EXISTS film_invites (
+  token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, person_id INTEGER NOT NULL,
+  subject_telegram_id INTEGER, accepted_at TEXT, revoked_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS facts_person ON facts(person_id);
 CREATE INDEX IF NOT EXISTS people_user ON people(user_id);
 CREATE INDEX IF NOT EXISTS records_user ON records(user_id);

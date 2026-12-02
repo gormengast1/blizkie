@@ -9,6 +9,8 @@ import { routes, handleApi, authenticate, readJson, send } from './api.js';
 import { Telegram } from './telegram.js';
 import { createBot } from './bot.js';
 import { startScheduler } from './scheduler.js';
+import { verify, applyWebhook } from './film/kinokubrik.js';
+import { linkedForKinokubrik } from './film/store.js';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
@@ -25,6 +27,14 @@ export function createApp({ db, tg = null, bot = null, botUsername = '' }) {
       return bot?.onUpdate(update);
     }
     if (url.pathname === '/health') return send(res, 200, { ok: true });
+    // Сервер Кинокубрика: только подписанные запросы, только telegram_id
+    if (url.pathname.startsWith('/kk/')) {
+      const raw = req.method === 'POST' ? await new Promise(r => { let d = ''; req.on('data', c => d += c); req.on('end', () => r(d)); }) : '';
+      if (!verify(config.kk.secret, req, url.pathname + url.search, raw)) return send(res, 401, { error: 'bad signature' });
+      if (url.pathname === '/kk/v1/linked' && req.method === 'GET') return send(res, 200, linkedForKinokubrik(db, Number(url.searchParams.get('telegram_id'))));
+      if (url.pathname === '/kk/webhook' && req.method === 'POST') return send(res, 200, applyWebhook(db, JSON.parse(raw || '{}')));
+      return send(res, 404, { error: 'not found' });
+    }
     if (url.pathname.startsWith('/api/')) {
       const user = authenticate(req);
       if (!user) return send(res, 401, { error: 'Открой Близкие из Telegram' });

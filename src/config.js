@@ -26,6 +26,8 @@ export const config = {
     sttModel: env.AI_STT_MODEL || 'whisper-1',
     dailyLimit: Number(env.AI_DAILY_LIMIT || 60),
   },
+  // Кинокубрик: адрес сервера и общий секрет для подписи запросов между серверами
+  kk: { url: env.KK_URL || '', secret: env.KK_SECRET || '', city: env.KK_CITY || 'Tashkent' },
   devUserId: env.DEV_USER_ID ? Number(env.DEV_USER_ID) : null,
   // Правила продукта (У8: пороги в конфиге, а не в коде экранов)
   rules: {

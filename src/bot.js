@@ -6,6 +6,7 @@ import { answer } from './ask.js';
 import { kb, webAppButton } from './telegram.js';
 import { config } from './config.js';
 import { decline, savedText } from '../web/ru.js';
+import { revokeBySubject } from './film/store.js';
 
 const HELP = `Расскажи мне что-нибудь о близком человеке — голосом или текстом. Например:
 «Мадина любит белые пионы»
@@ -43,10 +44,12 @@ export function createBot(db, tg) {
     const text = msg.text?.trim();
     if (text?.startsWith('/start')) {
       const param = text.split(' ')[1];
+      if (param?.startsWith('film_')) return tg.send(chatId, 'Тебя приглашают открыть своё кино в «Близких»: оценки и «хочу посмотреть». Решаешь ты, отозвать можно в любой момент — /stopfilms', kb([[webAppButton('Посмотреть, что откроется', `#/film/${param.slice(5)}`)]]));
       if (param?.startsWith('form_')) return tg.send(chatId, 'Тебе прислали анкету — она откроется здесь', kb([[webAppButton('Открыть анкету', `#/form/${param.slice(5)}`)]]));
       return tg.send(chatId, `Привет! Я помогу помнить, что важно твоим близким.\n\n${HELP}`, kb([[webAppButton('Открыть Близкие')]]));
     }
     if (text === '/help') return tg.send(chatId, HELP);
+    if (text === '/stopfilms') { const n = revokeBySubject(db, uid); return tg.send(chatId, n ? `Закрыл твоё кино у ${n} чел. Фильмы у них удалены` : 'Твоё кино никому не открыто'); }
     if (text?.startsWith('/ask')) {
       const q = text.slice(4).trim();
       if (!q) return tg.send(chatId, 'Напиши вопрос после команды: /ask что подарить маме');

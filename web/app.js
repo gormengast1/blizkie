@@ -42,7 +42,7 @@ const P = {
   ask: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8v.5z"/>',
   me: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10v1a7 7 0 0 1-14 0v-1M12 18v4"/>',
-  chev: '<path d="M9 18l6-6-6-6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M20 6L9 17l-5-5"/>', close: '<path d="M18 6L6 18M6 6l12 12"/>',
+  chev: '<path d="M9 18l6-6-6-6"/>', down: '<path d="M6 9l6 6 6-6"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M20 6L9 17l-5-5"/>', close: '<path d="M18 6L6 18M6 6l12 12"/>', film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>', ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>', trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>',
@@ -169,6 +169,7 @@ async function screenToday() {
     const tasks = t.tasks.filter(x => x.person_id === bd.person_id);
     h += `<div class="tile c-${esc(bd.color)}"><a href="#/person/${bd.person_id}" style="display:flex;align-items:center;gap:16px"><span class="bignum"><b>${bd.in_days}</b><span class="muted" style="color:inherit">${daysWord(bd.in_days)}</span></span><span style="flex:1"><b style="font-weight:500">${esc(bd.title)}</b><br><span class="muted">${wd(bd.day)}, ${dayHuman(bd.day)}</span></span>${ic('chev', 18)}</a>
       ${tasks.map(x => `<div class="row" style="padding:0;min-height:44px">${checkBtn(x, 'task-done')}<span class="grow">${esc(x.title)}</span>${x.due ? `<span class="muted">до ${dayHuman(x.due)}</span>` : ''}</div>`).join('')}
+      ${t.film_gift && t.film_gift.person_id === bd.person_id ? `<div class="row" style="padding:0;min-height:44px"><span class="t2" style="width:24px;display:flex;justify-content:center">${ic('film', 18)}</span><span class="grow"><span>Идея: «${esc(t.film_gift.title)}»</span><span class="muted">${esc(t.film_gift.why)}</span></span></div>` : ''}
       <a href="#/tasks" style="display:inline-flex;align-items:center;gap:4px;min-height:44px;font-weight:500">Все дела · ${t.tasks_open}${ic('chev', 16)}</a></div>`;
   } else if (t.tasks_open) h += `<a class="tile" href="#/tasks" style="display:flex;justify-content:space-between"><span>Открытых дел: ${t.tasks_open}</span>${ic('chev', 18)}</a>`;
   for (const p of t.pause) h += `<div class="tile"><div style="display:flex;align-items:center;gap:12px">${av(p, 44)}<div style="flex:1"><b style="font-weight:500">${esc(p.name)}</b><br><span class="muted">${Math.round(p.days / 7)} нед. без связи · обычно раз в ${p.every} дн.</span></div></div>
@@ -216,7 +217,7 @@ const agoText = iso => { const d = daysAgo(iso); return d < 1 ? 'сегодня'
 const pauseOf = p => p.every && p.last_contact_at ? daysAgo(p.last_contact_at) / p.every : 0;
 
 async function screenPerson(id) {
-  const d = await api(`/api/people/${id}${state.unlocked[id] ? '?unlocked=1' : ''}`);
+  const [d, films] = await Promise.all([api(`/api/people/${id}${state.unlocked[id] ? '?unlocked=1' : ''}`), api(`/api/people/${id}/films`).catch(() => null)]);
   const p = d.person;
   const never = d.facts.filter(f => f.category === 'never' && f.status !== 'draft');
   const drafts = d.facts.filter(f => f.status === 'draft');
@@ -238,9 +239,71 @@ async function screenPerson(id) {
     ${rest.length ? `<div class="box">${rest.map(f => row({ title: f.value, sub: `${CAT[f.category] || f.category}${f.status === 'check' ? ' · ещё актуально?' : ''}`, act: 'fact', attrs: `data-id="${f.id}"`, trail: `<span class="pill">${esc(SRC[f.source] || '')}</span>` })).join('')}</div>`
       : `<div class="neutral">${ic('mic')}<span class="grow"><span>Пока пусто</span><span class="muted">Скажи, что знаешь: что любит, что нельзя, размеры</span></span></div>`}
     ${d.gifts.ideas.length || d.gifts.bought.length ? sec('Подарки') + `<div class="box">${d.gifts.ideas.map(f => row({ lead: `<span class="t2">${ic('gift')}</span>`, title: f.value, sub: 'идея', act: 'fact', attrs: `data-id="${f.id}"` })).join('')}${d.gifts.bought.map(t => row({ lead: `<span style="color:var(--pos)">${ic('check')}</span>`, title: t.title, sub: 'куплено — в идеи не попадёт' })).join('')}</div>` : ''}
+    ${films ? filmBlock(p, films) : ''}
     <a class="tile" href="#/person/${p.id}/map" style="display:flex;gap:12px;align-items:center">${ic('sprout', 22)}<span style="flex:1"><b style="font-weight:500">Что сформировало</b><br><span class="muted">${d.influence.length ? esc(d.influence.slice(0, 3).map(f => f.value).join(', ')) : 'Детство, места, люди и привычки — карта влияний'}</span></span>${ic('chev', 18)}</a>
     ${d.tasks.filter(t => !t.done_at).length ? sec('Дела') + `<div class="box">${d.tasks.filter(t => !t.done_at).map(t => row({ lead: checkBtn(t, 'task-done'), title: t.title, sub: t.due ? 'до ' + dayHuman(t.due) : '' })).join('')}</div>` : ''}`;
   return `<main class="has-main"><div class="card-layout"><div>${left}</div><div>${right}</div></div></main>` + setMain(`Запомнить о ${decline(p.name, 'pre')}`, () => openCapture(p.id), { secondary: { label: 'Спросить', fn: () => { location.hash = '#/ask'; } } });
+}
+
+// Кино из Кинокубрика или Letterboxd — только то, что человек сам открыл
+const filmLine = f => `${esc(f.title)}${f.year ? ` <span class="muted">${f.year}</span>` : ''}`;
+function filmBlock(p, f) {
+  const gen = decline(p.name, 'gen');
+  if (!f.linked) return `<div class="tile"><div style="display:flex;gap:12px">${ic('film', 22)}<div style="flex:1"><b style="font-weight:500">Кино ${esc(gen)}</b><p class="muted" style="margin:2px 0 0">С согласия ${esc(gen)} увидишь любимые фильмы и «хочу посмотреть» — для подарков и вечеров кино</p></div></div>
+    <button class="btn dark pill wide" style="margin-top:12px" type="button" data-act="film-invite" data-id="${p.id}">${f.invite ? 'Отправить приглашение ещё раз' : 'Пригласить открыть кино'}</button>${f.invite ? '<p class="muted" style="margin:8px 0 0;text-align:center">Приглашение отправлено, ждём ответа</p>' : ''}</div>`;
+  const s = f.summary;
+  const list = (title, items, why = true) => items.length ? `<div style="margin-top:12px"><span class="muted">${title}</span>${items.map(x => `<div class="row" style="padding:0;min-height:44px"><span class="grow"><span>${filmLine(x)}</span>${why && x.why ? `<span class="muted">${esc(x.why)}</span>` : ''}</span></div>`).join('')}</div>` : '';
+  const loves = (s.favorites.length ? s.favorites : s.adored).slice(0, 4);
+  const sub = [`${s.watched.toLocaleString('ru')} фильмов`, f.source === 'kinokubrik' ? 'Кинокубрик' : 'Letterboxd', f.overlap?.score != null ? `вкусы совпадают на ${f.overlap.score}%` : null].filter(Boolean).join(' · ');
+  return sec('Кино', `<button class="linkbtn" type="button" data-act="film-unlink" data-id="${p.id}" style="font-size:13px">Отключить</button>`) + `<div class="box" style="padding:4px 16px 12px">
+    <p class="muted" style="margin:12px 0 0">${esc(sub)}</p>
+    ${loves.length ? `<div style="margin-top:12px"><span class="muted">Обожает</span><div class="chips" style="margin-top:8px">${loves.map(x => `<span class="pill" style="height:auto;min-height:32px;padding:4px 12px;font-size:15px;color:var(--text)">${esc(x.title)}</span>`).join('')}</div></div>` : ''}
+    ${list('Посмотреть вместе', f.together)}${list('Посоветуй', f.recommend)}${list('Вы оба любите', f.shared)}
+    ${f.screenings.length ? list('Показы Киноклуба', f.screenings.map(x => ({ ...x, why: `${x.place || ''} · ${x.at ? new Date(x.at).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : ''} · ${x.why}` }))) : ''}
+    ${list('Подарок или вечер кино', f.gifts.slice(0, 3))}
+    ${!f.me_linked ? `<a class="neutral" style="margin:12px 0 0" href="#/my-films">${ic('film')}<span class="grow"><span>Загрузи своё кино — появится «посмотреть вместе»</span></span>${ic('chev', 18)}</a>` : ''}</div>`;
+}
+
+// Экран согласия: человек сам решает, какое кино открыть
+async function screenFilmInvite(token) {
+  const i = await api(`/api/film-invite/${token}`);
+  if (i.accepted) return head('Кино уже открыто') + `<p class="t2" style="margin:12px 20px">Ты уже открыл(а) кино для ${esc(decline(i.inviter, 'gen'))}. Закрыть можно командой /stopfilms в боте</p>`;
+  const scopes = { ratings: true, watchlist: true, favorites: true, screenings: true };
+  const L = { ratings: ['Оценки и лайки', 'чтобы понимать, что тебе нравится'], favorites: ['Любимые фильмы профиля', 'четыре главных'], watchlist: ['«Хочу посмотреть»', 'подсказки для подарков и вечеров кино'], screenings: ['Показы Киноклуба', 'позовёт, если покажут то, что ты хочешь посмотреть'] };
+  actions['scope'] = el => { scopes[el.dataset.k] = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', scopes[el.dataset.k]); haptic.pick(); };
+  const send = async body => {
+    const q = Object.keys(scopes).filter(k => scopes[k]).join(',');
+    const res = await fetch(`/api/film-invite/${token}/accept?scopes=${q}`, { method: 'POST', headers: { 'content-type': body ? 'application/zip' : 'application/json', 'x-telegram-init-data': tg?.initData || '' }, body: body || '{}' });
+    const data = await res.json(); if (!res.ok) throw new Error(data.error);
+    haptic.ok(); clearMain();
+    $app.innerHTML = `<main><div style="text-align:center;padding:56px 32px 0"><h1>Готово</h1><p class="t2">${esc(i.inviter)} теперь видит ${data.films.toLocaleString('ru')} фильмов: только то, что ты выбрал(а). Закрыть — /stopfilms в боте</p></div></main>`;
+  };
+  actions['film-file'] = () => document.getElementById('lbx').click();
+  setTimeout(() => document.getElementById('lbx')?.addEventListener('change', e => { const f = e.target.files[0]; if (f) send(f).catch(err => toast(err.message)); }), 0);
+  return head(`${i.inviter} хочет видеть твоё кино`) + `<p class="t2" style="margin:8px 20px 0">Это для подарков и вечеров кино в «Близких». Выбери, что открыть</p>`
+    + `<div class="box" style="margin-top:16px">${Object.entries(L).filter(([k]) => k !== 'screenings' || i.kinokubrik).map(([k, [t, s]]) => row({ title: t, sub: s, trail: `<button class="switch" type="button" role="switch" aria-checked="true" data-act="scope" data-k="${k}" aria-label="${esc(t)}"></button>` })).join('')}</div>`
+    + `<div class="neutral">${ic('lock')}<span class="grow"><span>${esc(i.inviter)} не увидит</span><span class="muted">Рецензии, дневник по дням и комментарии. И ничего из того, что ${esc(i.inviter)} записывает о тебе, — это только его записи</span></span></div>`
+    + `<input id="lbx" type="file" accept=".zip,application/zip" hidden>`
+    + (i.kinokubrik ? setMain('Открыть из Кинокубрика', () => send(null).catch(err => toast(err.message)), { secondary: { label: 'Файл Letterboxd', fn: () => document.getElementById('lbx').click() } })
+      : `<p class="muted" style="margin:16px 20px 0">Нужен экспорт Letterboxd: letterboxd.com → Settings → Import &amp; Export → Export your data. Загрузи ZIP как есть</p>` + setMain('Загрузить экспорт Letterboxd', () => document.getElementById('lbx').click()));
+}
+
+// Своё кино — для «посмотреть вместе» и «посоветуй»
+async function screenMyFilms() {
+  const m = await api('/api/me/films');
+  actions['my-file'] = () => document.getElementById('my-lbx').click();
+  setTimeout(() => document.getElementById('my-lbx')?.addEventListener('change', async e => {
+    const f = e.target.files[0]; if (!f) return; toast('Загружаю…');
+    const res = await fetch('/api/me/films', { method: 'POST', headers: { 'content-type': 'application/zip', 'x-telegram-init-data': tg?.initData || '' }, body: f });
+    const data = await res.json(); if (!res.ok) { toast(data.error); haptic.err(); return; }
+    haptic.ok(); toast(`Загружено: ${data.films.toLocaleString('ru')} фильмов`); route();
+  }), 0);
+  return head('Моё кино', m.linked ? `${m.films.toLocaleString('ru')} фильмов · ${m.username || m.source}` : 'Видишь только ты')
+    + `<div class="neutral" style="margin-top:16px">${ic('film')}<span class="grow"><span>Зачем</span><span class="muted">Сравню с кино близких: что посмотреть вместе, что им посоветовать, что вы оба любите. Твои фильмы никто не видит</span></span></div>`
+    + `<input id="my-lbx" type="file" accept=".zip,application/zip" hidden>`
+    + (m.linked ? `<button class="btn ghost wide" style="margin:16px;width:calc(100% - 32px)" type="button" data-act="my-films-delete">Удалить моё кино</button>` : '')
+    + `<p class="muted" style="margin:12px 20px 0">Экспорт Letterboxd: letterboxd.com → Settings → Import &amp; Export → Export your data. Когда появится Кинокубрик, кино подтянется само</p>`
+    + setMain(m.linked ? 'Обновить из Letterboxd' : 'Загрузить экспорт Letterboxd', () => document.getElementById('my-lbx').click());
 }
 
 // Карта влияний: ближе к центру — важнее; категория — формой, не цветом
@@ -380,7 +443,7 @@ async function screenMe() {
   const m = await me();
   const r = (i, t, s, g) => row({ lead: `<span class="t2">${ic(i)}</span>`, title: t, sub: s, go: g });
   return head('Я', `${m.user.first_name || ''}`) + `<a class="tile" href="#/free" style="display:flex;gap:12px;align-items:flex-start;margin-top:16px"><span style="flex:none;width:40px;height:40px;border-radius:20px;background:var(--soft);display:flex;align-items:center;justify-content:center"><span class="seed"></span></span><span style="flex:1"><b style="font-weight:500">Всё бесплатно</b><br><span class="muted">Люди, факты, разбор записей, ответы и шпаргалки — без счётчиков и оплаты</span></span>${ic('chev', 18)}</a>`
-    + sec('Моё') + `<div class="box">${r('globe', 'Язык и праздники', m.user.lang === 'uz' ? "O'zbekcha" : 'Русский', '#/lang')}${r('clock', 'Напоминания', `сводка в ${m.user.digest_hour}:00`, '#/remind')}${r('circle', 'Круги и частота', 'как часто напоминать о связи', '#/circles')}</div>`
+    + sec('Моё') + `<div class="box">${r('globe', 'Язык и праздники', m.user.lang === 'uz' ? "O'zbekcha" : 'Русский', '#/lang')}${r('clock', 'Напоминания', `сводка в ${m.user.digest_hour}:00`, '#/remind')}${r('circle', 'Круги и частота', 'как часто напоминать о связи', '#/circles')}${r('film', 'Моё кино', 'Letterboxd или Кинокубрик — для «посмотреть вместе»', '#/my-films')}</div>`
     + sec('Данные') + `<div class="box">${r('download', 'Выгрузить всё', 'JSON, CSV или vCard в чат с ботом', '#/export')}${r('trash', 'Корзина', 'удаляется навсегда через 30 дней', '#/trash')}
       <button class="row" type="button" data-act="delete-account" style="color:var(--ink)">${ic('ban')}<span class="grow">Удалить аккаунт и все данные</span></button></div>` + tabbar('#/me');
 }
@@ -491,7 +554,8 @@ async function screenBrief(id) {
   const b = await api(`/api/meetings/${id}/brief`);
   const m = b.meeting;
   const item = (icon, kind, f) => f ? `<div style="display:flex;gap:14px;padding:16px">${ic(icon, 22)}<div><span class="muted" style="color:inherit">${kind}</span><p style="margin:4px 0 0;font-size:20px;line-height:26px;font-weight:500">${esc(f.value)}</p></div></div>` : '';
-  const body = item('ask', 'Спросить', b.ask[0]) + item('check', 'Учесть', b.mind[0]) + item('ban', 'Обходить', b.avoid[0]);
+  const film = b.film?.shared ? { value: `вы оба любите «${b.film.shared.title}»` } : b.film?.recent ? { value: `недавно смотрел(а) «${b.film.recent.title}»` } : null;
+  const body = item('ask', 'Спросить', b.ask[0]) + item('check', 'Учесть', b.mind[0]) + item('ban', 'Обходить', b.avoid[0]) + item('film', 'Поговорить о кино', film);
   return head(`${m.title || 'Встреча'} с ${decline(m.person, 'ins')}`, new Date(m.at).toLocaleString('ru', { weekday: 'long', hour: '2-digit', minute: '2-digit' }))
     + (body ? `<div class="c-${esc(m.color)}" style="margin:16px 16px 0;border-radius:20px;background:var(--c-soft);color:var(--c-ink)">${body}</div>` : `<div class="neutral" style="margin-top:16px">${ic('feed')}<span class="grow"><span>О ${esc(decline(m.person, 'pre'))} записано мало</span><span class="muted">После встречи расскажи, что нового узнал</span></span></div>`)
     + b.tasks.map(t => `<div class="neutral">${ic('check')}<span class="grow">${esc(t.title)}</span></div>`).join('')
@@ -540,7 +604,7 @@ const ROOTS = ['', 'people', 'ask', 'me'];
 const ROUTES = [
   [/^$/, screenToday], [/^people$/, screenPeople], [/^people\/new$/, screenNewPerson], [/^person\/(\d+)$/, screenPerson], [/^person\/(\d+)\/map$/, screenMap], [/^ask$/, screenAsk], [/^me$/, screenMe],
   [/^feed$/, screenFeed], [/^dates$/, screenDates], [/^circles$/, screenCircles], [/^tasks$/, screenTasks], [/^trash$/, screenTrash], [/^export$/, screenExport],
-  [/^remind$/, screenRemind], [/^lang$/, screenLang], [/^free$/, screenFree], [/^brief\/(\d+)$/, screenBrief], [/^form\/([\w-]+)$/, screenForm],
+  [/^remind$/, screenRemind], [/^lang$/, screenLang], [/^free$/, screenFree], [/^brief\/(\d+)$/, screenBrief], [/^film\/([\w-]+)$/, screenFilmInvite], [/^my-films$/, screenMyFilms], [/^form\/([\w-]+)$/, screenForm],
 ];
 async function route() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
@@ -567,6 +631,14 @@ const actions = {
   main: () => onMain(), secondary: () => onSecondary(), retry: () => route(), 'close-sheet': () => closeSheet(),
   capture: el => openCapture(el.dataset.person, el.dataset.hint, el.dataset.prefill, el.dataset.cat),
   review: () => openReview(),
+  'film-invite': async el => {
+    const r = await api(`/api/people/${el.dataset.id}/film-invite`, { method: 'POST', body: {} });
+    if (!r.link) { toast('Ссылка появится, когда бот будет подключён'); return route(); }
+    const url = `https://t.me/share/url?url=${encodeURIComponent(r.link)}&text=${encodeURIComponent('Открой мне своё кино в «Близких» — чтобы дарить и звать в кино точнее')}`;
+    inTg ? tg.openTelegramLink(url) : window.open(url, '_blank'); route();
+  },
+  'film-unlink': async el => { await api(`/api/people/${el.dataset.id}/films`, { method: 'DELETE' }); haptic.pick(); toast('Кино отключено'); route(); },
+  'my-films-delete': async () => { await api('/api/me/films', { method: 'DELETE' }); toast('Удалено'); route(); },
   'draft-confirm': async el => { await api(`/api/facts/${el.dataset.id}`, { method: 'PATCH', body: { status: 'active' } }); haptic.ok(); $layer.innerHTML ? openReview() : route(); },
   'draft-reject': async el => { await api(`/api/facts/${el.dataset.id}`, { method: 'DELETE' }); haptic.pick(); $layer.innerHTML ? openReview() : route(); },
   'draft-all': async () => { const t = await api('/api/today'); for (const f of t.drafts) await api(`/api/facts/${f.id}`, { method: 'PATCH', body: { status: 'active' } }); haptic.ok(); closeSheet(); toast(`Принял ${t.drafts.length}`); route(); },
@@ -667,4 +739,5 @@ addEventListener('hashchange', route);
 // старт: глубокая ссылка startapp=form_<token>
 const start = tg?.initDataUnsafe?.start_param;
 if (start?.startsWith('form_') && !location.hash) location.hash = `#/form/${start.slice(5)}`;
+if (start?.startsWith('film_') && !location.hash) location.hash = `#/film/${start.slice(5)}`;
 flushQueue().finally(route);
